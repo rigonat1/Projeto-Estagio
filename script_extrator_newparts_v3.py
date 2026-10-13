@@ -197,7 +197,7 @@ FILTER(
     return snap
 
 # ── Resumo geral da filial ───────────────────────────────────────────────────
-def buscar_resumo_filial(P, snap):
+def buscar_resumo_filial(P, snap, estoque):
     d = f'DATE({snap.year},{snap.month},{snap.day})'
 
     dax = f"""
@@ -239,7 +239,11 @@ ROW(
 
     r = rows[0]
 
-    quantidade = int(round(num(r.get('QuantidadeTotal'))))
+    quantidade = int(round(
+        sum(num(item.get('qtd')) for item in estoque.values())
+    ))
+    quantidade_portfolio = int(round(
+        sum(num(item.get('portfolio')) for item in estoque.values())))
     dias_estoque = num(r.get('DiasEstoque'))
     valor_estoque = num(r.get('ValorEstoqueTotal'))
 
@@ -248,6 +252,7 @@ ROW(
         'marca': MARCA,
         'filial': LOJA,
         'quantidadeEstoque': quantidade,
+        'quantidadePortfolio': quantidade_portfolio,
         'diasEstoque': round(dias_estoque, 2),
         'valorEstoqueTotal': round(valor_estoque, 2),
     }
@@ -262,7 +267,14 @@ ROW(
     print('\n========== RESUMO DA FILIAL ==========')
     print(f'Filial: {LOJA} | Marca: {MARCA}')
     print(f'Data da posição: {snap:%d/%m/%Y}')
-    print(f'Quantidade total em estoque: {quantidade:,}'.replace(",", ".") + ' unidades')
+    print(
+    f'Quantidade total em estoque '
+    f'(somente produtos com estoque > 0): '
+    f'{quantidade:,}'.replace(',', '.') + ' unidades'
+)
+    print(
+    f'Quantidade em portfólio: '
+    f'{quantidade_portfolio:,}'.replace(',', '.') + ' unidades')
     print(f'Dias de estoque da filial: {dias_estoque:.0f}')
     print(f'Valor total do estoque: R$ {valor_formatado}')
     print('======================================\n')
@@ -290,6 +302,7 @@ SUMMARIZECOLUMNS(
 
     "vlr",          SUM(FAT_ESTOQUE_RUPTURA[Vlr_Estoque]),
     "qtd",          SUM(FAT_ESTOQUE_RUPTURA[EstoqueQuantItem]),
+    "portfolio",    SUM(FAT_ESTOQUE_RUPTURA[Portfolio]),
     "cmv3m",        SUM(FAT_ESTOQUE_RUPTURA[CMV_FINAL]),
     "cmv12m",       SUM(FAT_ESTOQUE_RUPTURA[CMV_12M]),
     "mdmotor",      SUM(FAT_ESTOQUE_RUPTURA[MdMotor_Ponderada]),
@@ -317,6 +330,7 @@ SUMMARIZECOLUMNS(
 
     "vlr",          SUM(FAT_ESTOQUE_RUPTURA[Vlr_Estoque]),
     "qtd",          SUM(FAT_ESTOQUE_RUPTURA[EstoqueQuantItem]),
+    "portfolio",    SUM(FAT_ESTOQUE_RUPTURA[Portfolio]),
     "cmv3m",        SUM(FAT_ESTOQUE_RUPTURA[CMV_FINAL]),
     "cmv12m",       SUM(FAT_ESTOQUE_RUPTURA[CMV_12M]),
     "mdmotor",      SUM(FAT_ESTOQUE_RUPTURA[MdMotor_Ponderada]),
@@ -347,6 +361,7 @@ SUMMARIZECOLUMNS(
     'curva_contabil': txt(r.get('CD_CURVA_CONTABIL')),
     'vlr': 0.0,
     'qtd': 0.0,
+    'portfolio': 0.0,
     'cmv3m': 0.0,
     'cmv12m': 0.0,
     'mdmotor': 0.0,
@@ -358,6 +373,7 @@ SUMMARIZECOLUMNS(
             multi_cd += 1   # mesmo ID Fortbras com 2+ CD_PRODUTO: soma
         item['vlr'] += num(r.get('vlr'))
         item['qtd'] += num(r.get('qtd'))
+        item['portfolio'] += num(r.get('portfolio'))
         item['cmv3m'] += num(r.get('cmv3m'))
         item['cmv12m'] += num(r.get('cmv12m'))
         item['mdmotor'] += num(r.get('mdmotor'))
@@ -455,7 +471,6 @@ SUMMARIZECOLUMNS(
         cid = txt(r.get('CD_IDFORTBRAS'))
         if cid and r.get(coluna) is not None:
             out[cid] = r.get(coluna)
-    print(f'  {coluna}: {len(out)} itens')
     return out
 
 
@@ -540,7 +555,58 @@ SUMMARIZECOLUMNS(
     return serie
 
 # ── Main ─────────────────────────────────────────────────────────────────────
-# ── Main ─────────────────────────────────────────────────────────────────────
+
+def contar_itens_por_curva(P, snap):
+    d = f'DATE({snap.year},{snap.month},{snap.day})'
+
+    dax = f"""
+EVALUATE
+FILTER(
+    SUMMARIZECOLUMNS(
+        DIM_PRODUTOS[CD_PRODUTO],
+        DIM_CURVA_PRODUTO[CD_CURVA_CONTABIL],
+
+        TREATAS({{{d}}}, DIM_CALENDARIO[DATA]),
+        TREATAS({{{dax_str(LOJA)}}}, DIM_Empresa[NM_APELIDO]),
+        TREATAS({{{dax_str(MARCA)}}}, DIM_MARCA_PRODUTO[DS_MARCA]),
+
+        "qtd",
+        SUM(FAT_ESTOQUE_RUPTURA[EstoqueQuantItem])
+    ),
+    [qtd] > 0
+)
+"""
+
+    rows = query_ssas(P, CONN_ESTOQUE, dax)
+
+    # Conjuntos evitam contar o mesmo código mais de uma vez
+    # dentro da mesma curva.
+    produtos_por_curva = {}
+
+    for r in rows:
+        codigo = txt(r.get('CD_PRODUTO'))
+        curva = txt(r.get('CD_CURVA_CONTABIL')) or 'Sem curva'
+        quantidade = num(r.get('qtd'))
+
+        if not codigo or quantidade <= 0:
+            continue
+
+        produtos_por_curva.setdefault(curva, set()).add(codigo)
+
+    print('\n===== ITENS POR CURVA CONTÁBIL =====')
+
+    for curva in sorted(produtos_por_curva):
+        quantidade = len(produtos_por_curva[curva])
+
+        print(f'{quantidade} ITENS CURVA {curva}')
+
+    print('====================================\n')
+
+    return {
+        curva: len(codigos)
+        for curva, codigos in produtos_por_curva.items()
+    }
+
 def main():
     item_debug = None
 
@@ -555,9 +621,6 @@ def main():
     # Descobre o último snapshot disponível no estoque
     snap = buscar_snapshot(P)
 
-
-    resumo_filial = buscar_resumo_filial(P, snap)
-
     # Como o estoque e a movimentação de vendas vêm do snapshot,
     # usamos o snapshot como referência temporal.
     # Últimos 12 meses, incluindo o mês do último snapshot
@@ -570,6 +633,8 @@ def main():
     mes_atual = (snap.year, snap.month)
 
     estoque = buscar_estoque(P, snap)
+    itens_por_curva = contar_itens_por_curva(P, snap)
+    resumo_filial = buscar_resumo_filial(P, snap, estoque)
 
     # Conta todos os itens, inclusive os que possuem estoque zero.
     (
@@ -776,7 +841,7 @@ def main():
 
             if item_debug in (
                 it['codigo'],
-                it['idFortbras']
+                it['idFortbras'],
             ):
 
                 print(
@@ -785,6 +850,7 @@ def main():
                     '──'
                 )
 
+                print('Descrição:', it['nome'])
                 print(
                     'Estoque:',
                     it['stk'],
@@ -826,16 +892,19 @@ def main():
                     f"(parcial, {p['diasDecorridos']} dias): "
                     f"{p['mes']}={p['qtd']}"
                 )
+                estoque_rs = num(it.get('estoqueRS'))
+                cmv_rs = num(it.get('cmvMensal'))
 
+                dde = (
+                round((estoque_rs / cmv_rs) * 30)
+                if cmv_rs > 0
+                else 'sem CMV'
+                )
                 print(
-                    'VMD:',
-                    it['vmd'],
-                    '| DDE:',
-                    round(
-                        it['stk'] / it['vmd']
-                    )
-                    if it['vmd']
-                    else 'sem venda'
+                f'VMD: {it["vmd"]:.4f}'
+                f' | Estoque R$: {estoque_rs:.2f}'
+                f' | CMV R$: {cmv_rs:.2f}'
+                f' | DDE: {dde}'
                 )
 
                 break
@@ -905,10 +974,6 @@ def main():
     print(
         f'\nArquivo gerado: {OUT_JS}'
     )
-
-
-if __name__ == '__main__':
-    main()
 
 
 if __name__ == '__main__':
