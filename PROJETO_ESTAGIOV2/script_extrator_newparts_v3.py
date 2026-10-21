@@ -746,15 +746,24 @@ def imprimir_resumo_vendas_snapshot(resumo):
     )
     print(json.dumps(resumo['vendas_mensais_ano_anterior'], ensure_ascii=False, indent=2))
     print('\n========== COMPARAÇÃO MÊS ATUAL X MESMO MÊS DO ANO ANTERIOR ==========')
-    print(json.dumps(resumo['comparacao'], ensure_ascii=False, indent=2))
+    comparacao_exibicao = resumo['comparacao'].copy()
+
+    variacao = comparacao_exibicao.get('variacao_percentual')
+
+    if variacao is not None:
+        comparacao_exibicao['variacao_percentual'] = (
+        f"{variacao:.2f}".replace(".", ",") + "%"
+    )
+
+    print(json.dumps(comparacao_exibicao, ensure_ascii=False, indent=2))
     print('=======================================================================\n')
 
 
 def resumir_vendas_totais_por_mes(vendas_por_produto, periodos):
-    """Soma a venda real do mês por produto, preservando ausência de dados."""
-    resumo = []
-    for ano, mes in periodos:
-        periodo = (ano, mes)
+        """Soma a venda real do mês por produto, preservando ausência de dados."""
+        resumo = []
+        for ano, mes in periodos:
+            periodo = (ano, mes)
         valores = [
             serie_produto[periodo]
             for serie_produto in vendas_por_produto.values()
@@ -766,7 +775,7 @@ def resumir_vendas_totais_por_mes(vendas_por_produto, periodos):
             'mes': f'{ano}-{mes:02d}',
             'vendas': total,
         })
-    return resumo
+        return resumo
 
 
 def buscar_detalhes_produto(P, snap, cd_produto):
@@ -911,55 +920,53 @@ def imprimir_consulta_produto(P, snap, cd_produto, periodos, vendas_por_produto)
 
 
 def contar_itens_por_curva(P, snap):
-        d = f'DATE({snap.year},{snap.month},{snap.day})'
+    """Conta produtos por curva na data D-1, inclusive com estoque zero/negativo.
 
-        dax = f"""
-    EVALUATE
-    FILTER(
-        SUMMARIZECOLUMNS(
-            DIM_PRODUTOS[CD_PRODUTO],
-            DIM_CURVA_PRODUTO[CD_CURVA_CONTABIL],
-
-            TREATAS({{{d}}}, DIM_CALENDARIO[DATA]),
-            TREATAS({{{dax_str(LOJA)}}}, DIM_Empresa[NM_APELIDO]),
-            TREATAS({{{dax_str(MARCA)}}}, DIM_MARCA_PRODUTO[DS_MARCA]),
-
-            "qtd",
-            SUM(FAT_ESTOQUE_RUPTURA[EstoqueQuantItem])
-        ),
-        [qtd] > 0
-    )
+    A planilha de referência conta os códigos de produto presentes no recorte
+    de data, loja e marca; não filtra pela quantidade em estoque. Por isso a
+    contagem é de CD_PRODUTO distinto por CD_CURVA_CONTABIL, sem exigir qtd > 0.
     """
+    d = f'DATE({snap.year},{snap.month},{snap.day})'
 
-        rows = query_ssas(P, CONN_ESTOQUE, dax)
+    dax = f"""
+EVALUATE
+SUMMARIZECOLUMNS(
+    DIM_PRODUTOS[CD_PRODUTO],
+    DIM_CURVA_PRODUTO[CD_CURVA_CONTABIL],
 
-        # Conjuntos evitam contar o mesmo código mais de uma vez
-        # dentro da mesma curva.
-        produtos_por_curva = {}
+    TREATAS({{{d}}}, DIM_CALENDARIO[DATA]),
+    TREATAS({{{dax_str(LOJA)}}}, DIM_Empresa[NM_APELIDO]),
+    TREATAS({{{dax_str(MARCA)}}}, DIM_MARCA_PRODUTO[DS_MARCA]),
 
-        for r in rows:
-            codigo = txt(r.get('CD_PRODUTO'))
-            curva = txt(r.get('CD_CURVA_CONTABIL')) or 'Sem curva'
-            quantidade = num(r.get('qtd'))
+    "qtd",
+    SUM(FAT_ESTOQUE_RUPTURA[EstoqueQuantItem])
+)
+"""
 
-            if not codigo or quantidade <= 0:
-                continue
+    rows = query_ssas(P, CONN_ESTOQUE, dax)
 
-            produtos_por_curva.setdefault(curva, set()).add(codigo)
+    # Um produto conta uma vez por curva, independentemente da quantidade.
+    # Isso coincide com a planilha, que inclui produtos com estoque zero.
+    produtos_por_curva = {}
+    for r in rows:
+        codigo = txt(r.get('CD_PRODUTO'))
+        curva = txt(r.get('CD_CURVA_CONTABIL')) or 'Sem curva'
+        if not codigo:
+            continue
+        produtos_por_curva.setdefault(curva, set()).add(codigo)
 
-        print('\n===== ITENS POR CURVA CONTÁBIL =====')
+    resultado = {
+        curva: len(codigos)
+        for curva, codigos in produtos_por_curva.items()
+    }
 
-        for curva in sorted(produtos_por_curva):
-            quantidade = len(produtos_por_curva[curva])
+    print('\n===== ITENS POR CURVA CONTÁBIL (TODOS OS PRODUTOS) =====')
+    print('Critério: CD_PRODUTO distinto por curva; inclui estoque zero/negativo.')
+    for curva in sorted(resultado):
+        print(f'{resultado[curva]} ITENS CURVA {curva}')
+    print('========================================================\n')
 
-            print(f'{quantidade} ITENS CURVA {curva}')
-
-        print('====================================\n')
-
-        return {
-            curva: len(codigos)
-            for curva, codigos in produtos_por_curva.items()
-        }
+    return resultado
 
 
 def buscar_cmv_por_mes_item(P, snap, id_fortbras):
