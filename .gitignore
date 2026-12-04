@@ -9,6 +9,7 @@ config_local.py
 !.env.example
 
 # Dados reais da empresa
+/cache/
 
 dados_newparts.js
 dados_newparts_*.js
@@ -40,3 +41,6 @@ env/
 
 Thumbs.db
 desktop.ini
+
+# Auditoria gerada localmente com preços de referência
+auditoria_precos_cotia.csv

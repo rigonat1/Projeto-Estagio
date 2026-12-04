@@ -1,0 +1,45 @@
+OTIMIZACAO DA BUSCA MENSAL - PROJETO ESTAGIOV2
+================================================
+
+1. JANELA TEMPORAL
+- Mantidos os 3 últimos meses completos usados pelo cálculo do VMD.
+- O mês do snapshot D-1 continua sendo consultado separadamente como parcial,
+  sem entrar no cálculo dos 3 meses completos.
+- Exemplo com snapshot em 16/11/2026: agosto, setembro e outubro completos,
+  mais novembro parcial.
+
+2. CONSULTA MENSAL MAIS LEVE
+- As vendas continuam sendo consultadas mês a mês.
+- A consulta agora calcula, no SSAS, a última data com movimento/dado por
+  produto dentro de cada mês.
+- O resultado retorna uma linha por produto/mês, em vez de transferir todas
+  as linhas diárias para consolidar no Python.
+
+3. DOIS MODELOS SSAS
+- Estoque e posição D-1 continuam usando CONN_ESTOQUE.
+- Consultas de vendas tentam primeiro CONN_VENDA.
+- Se o modelo SSAS_VENDAS não aceitar os nomes de dimensões/medidas usados
+  atualmente pelo extrator, a rotina registra o motivo e usa CONN_ESTOQUE
+  como fallback. O modelo SSAS_VENDAS precisa ser validado na rede da empresa.
+
+4. MENOS CAMPOS MENSAIS
+- A conferência no snapshot D-1 deixa de solicitar os 12 campos JAN-DEZ.
+- São consultados somente os três meses completos da janela e o mês parcial
+  atual, além de MovimentoVendaMESATUAL para a comparação do mês atual.
+
+5. CACHE
+- CACHE_VERSAO foi alterada para v2 para não reutilizar resultados gravados
+  pelo fluxo anterior.
+- Na primeira execução, os três meses completos serão consultados novamente.
+- Nas execuções seguintes, o cache dos meses completos continua valendo por
+  7 dias; o mês corrente é sempre consultado novamente.
+
+6. TESTES E LIMITAÇÃO
+- Validação local: 25 testes automatizados aprovados (incluindo pricing em duas fontes).
+- Compilação Python: aprovada.
+- A conexão real ao SSAS e a execução da consulta DAX precisam ser verificadas
+  em uma máquina Windows com ADOMD.NET e acesso à rede corporativa.
+- Na execução, procure a mensagem:
+    [VENDAS] Fonte das consultas: SSAS_VENDAS.
+  Se aparecer a mensagem de fallback, envie a estrutura/campos do cubo
+  SSAS_VENDAS para ajustar o DAX específico desse modelo.

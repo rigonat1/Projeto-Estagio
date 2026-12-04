@@ -1,0 +1,1958 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Giro NewParts — Operacional</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%23312783'/><circle cx='12' cy='11.5' r='6.4' fill='%23008237'/><circle cx='12' cy='11.5' r='2.4' fill='%23fff'/><path d='M5 16a8 8 0 0 0 2 2.6' stroke='%2395C11F' stroke-width='2' fill='none' stroke-linecap='round'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@300;400;500;600;700;800&family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<!-- dados_newparts.js — gerado por script_extrator_newparts.py, com os dados
+     REAIS da marca Newparts extraídos do SSAS_ESTOQUE (FRTSAO-DWDEV\HOM).
+     Precisa estar na MESMA pasta deste HTML. Se o arquivo não existir (ainda
+     não gerado, ou renomeado/movido), o dashboard cai automaticamente para os
+     26 itens de demonstração fictícios, sem quebrar — ver bloco de carga
+     mais abaixo, próximo a "let ITEMS=". -->
+<script src="dados_newparts.js" onerror="console.warn('dados_newparts.js não encontrado — usando dados de demonstração fictícios.')"></script>
+<style>
+/* ============================================================
+   GIRO NEWPARTS — VERSÃO OPERACIONAL
+   Ferramenta interna de análise. Denso, tabela-first, sem enfeite.
+   Cor só para indicar prioridade de risco.
+   ============================================================ */
+:root{
+  /* Paleta oficial Fortbras - Manual de Comunicação */
+  --brand-green:#008237;
+  --brand-lime:#95C11F;
+  --brand-purple:#312783;
+  --brand-blue:#0075BE;
+  --brand-orange:#F39200;
+  --brand-yellow:#FFDD00;
+  --brand-gray:#575756;
+
+  /* Superfícies claras e neutras para preservar a legibilidade */
+  --bg:#F5F7F6; --panel:#FFFFFF; --panel-2:#F4F7F5; --line:#DCE5DF; --line-2:#EAF0EC;
+  --ink:#242724; --ink-2:#575756; --ink-3:#6F7772; --ink-4:#89928D;
+
+  /* Verde Fortbras como cor principal de navegação e ação */
+  --accent:var(--brand-green); --accent-a:#E8F3EC;
+
+  /* Estados operacionais: cores da paleta com tons escuros para texto legível */
+  --hi:#945000; --hi-a:#FFF2E0; --hi-mark:var(--brand-orange);    /* crítico */
+  --mod:#4E6500; --mod-a:#F2F7E4; --mod-mark:var(--brand-lime);  /* alto */
+  --att:#6B5900; --att-a:#FFF9D9; --att-mark:var(--brand-yellow);/* atenção */
+  --ok:var(--brand-green); --ok-a:#E8F3EC; --ok-mark:var(--brand-green);
+
+  --mono:"SF Mono",ui-monospace,"Roboto Mono",Menlo,Consolas,monospace;
+  --sans:"Exo 2","Open Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.mono{font-family:var(--mono)}
+
+/* ---------- APP SHELL ---------- */
+.app{display:grid;grid-template-columns:212px 1fr;min-height:100vh}
+.side{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.brand{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.brand .logo{width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,var(--brand-purple),var(--brand-green));color:#fff;display:grid;place-items:center;flex:none}
+.brand .logo svg{width:17px;height:17px}
+.brand b{font-size:14px;font-weight:650;letter-spacing:-.01em}
+.brand span{display:block;font-size:10.5px;color:var(--ink-3);font-weight:500}
+.nav{padding:10px 10px;display:flex;flex-direction:column;gap:1px}
+.nav-lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-4);font-weight:700;padding:12px 10px 5px}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:7px;color:var(--ink-2);
+  font-size:13px;font-weight:500;cursor:pointer;transition:background .12s,color .12s;text-decoration:none}
+.nav a svg{width:16px;height:16px;color:var(--ink-3);flex:none}
+.nav a:hover{background:var(--panel-2);color:var(--ink)}
+.nav a.on{background:var(--accent-a);color:var(--accent)}
+.nav a.on svg{color:var(--accent)}
+.nav a .cnt{margin-left:auto;font-size:11px;font-weight:650;color:var(--ink-3);background:var(--panel-2);
+  border:1px solid var(--line);border-radius:20px;padding:1px 8px;min-width:22px;text-align:center}
+.nav a.on .cnt{background:#fff;color:var(--accent);border-color:transparent}
+.side-foot{margin-top:auto;padding:14px 16px;border-top:1px solid var(--line);font-size:11px;color:var(--ink-3)}
+.side-foot b{color:var(--ok);font-weight:600}
+.mode-pill{display:inline-flex;align-items:center;gap:5px;margin-top:3px;font-size:10.5px;font-weight:600;color:var(--ink-2)}
+.mode-pill i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+
+/* ---------- MAIN ---------- */
+.main{min-width:0;display:flex;flex-direction:column}
+.topbar{height:54px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;
+  gap:14px;padding:0 22px;position:sticky;top:0;z-index:20}
+.topbar h1{color:var(--brand-purple);font-size:15px;font-weight:650;letter-spacing:-.01em}
+.topbar .path{font-size:12px;color:var(--ink-3)}
+.topbar .sp{flex:1}
+.tb-btn{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 13px;border:1px solid var(--line);
+  background:var(--panel);border-radius:7px;font-size:12.5px;font-weight:500;color:var(--ink-2);cursor:pointer;transition:.12s}
+.tb-btn:hover{background:var(--panel-2);border-color:var(--ink-4)}
+.tb-btn svg{width:14px;height:14px}
+.tb-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.tb-btn.primary:hover{filter:brightness(1.06)}
+.content{padding:20px 22px;flex:1}
+
+/* ---------- KPI STRIP ---------- */
+.kstrip{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:18px}
+.kbox{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:13px 15px}
+.kbox .kl{font-size:11px;color:var(--ink-3);font-weight:500;margin-bottom:7px;display:flex;align-items:center;gap:6px}
+.kbox .kl i{width:7px;height:7px;border-radius:2px;flex:none}
+.kbox .kv{font-size:24px;font-weight:680;letter-spacing:-.02em}
+.kbox .kv small{font-size:13px;color:var(--ink-3);font-weight:500}
+.kbox.click{cursor:pointer;transition:border-color .12s}
+.kbox.click:hover{border-color:var(--ink-4)}
+
+/* ---------- FILTER BAR ---------- */
+.fbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.search{position:relative;flex:1;min-width:200px;max-width:320px}
+.search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--ink-4)}
+.search input{width:100%;height:34px;padding:0 12px 0 34px;border:1px solid var(--line);border-radius:7px;
+  background:var(--panel);font:inherit;font-size:12.5px;color:var(--ink)}
+.search input:focus{outline:none;border-color:var(--accent)}
+select.sel{height:34px;padding:0 30px 0 11px;border:1px solid var(--line);border-radius:7px;background:var(--panel);
+  font:inherit;font-size:12.5px;color:var(--ink-2);cursor:pointer;appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237B8798' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 10px center}
+select.sel:focus{outline:none;border-color:var(--accent)}
+
+/* ---------- TABLE ---------- */
+.twrap{background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.thead-info{display:flex;align-items:center;justify-content:space-between;padding:12px 15px;border-bottom:1px solid var(--line)}
+.thead-info h2{font-size:13px;font-weight:650}
+.thead-info .cnt{font-size:11.5px;color:var(--ink-3)}
+table{width:100%;border-collapse:collapse}
+thead th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);font-weight:650;
+  text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none;background:var(--panel-2)}
+thead th.r{text-align:right}
+thead th.c{text-align:center}
+thead th:hover{color:var(--ink)}
+thead th .ar{opacity:0;font-size:9px;margin-left:3px}
+thead th.sort .ar{opacity:1}
+tbody td{padding:10px 12px;border-bottom:1px solid var(--line-2);white-space:nowrap;font-size:12.5px}
+tbody tr:last-child td{border-bottom:none}
+tbody tr{cursor:pointer;transition:background .1s}
+tbody tr:hover{background:var(--panel-2)}
+td.r{text-align:right}
+td.c{text-align:center}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap}
+.pill i{width:6px;height:6px;border-radius:50%;flex:none}
+.p-hi{background:var(--hi-a);color:var(--hi)} .p-hi i{background:var(--hi-mark)}
+.p-mod{background:var(--mod-a);color:var(--mod)} .p-mod i{background:var(--mod-mark)}
+.p-att{background:var(--att-a);color:var(--att)} .p-att i{background:var(--att-mark)}
+.p-ok{background:var(--ok-a);color:var(--ok)} .p-ok i{background:var(--ok-mark)}
+.p-semd{background:#F0F1F0;color:var(--brand-gray)} .p-semd i{background:#A7AAA8}
+.score-badge{font-weight:700;font-variant-numeric:tabular-nums;font-size:13px}
+.code{font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}
+.pname{font-weight:550}
+.act-link{color:var(--brand-blue);font-weight:600;font-size:12px;cursor:pointer}
+.base-tag{font-size:10.5px;font-weight:600;padding:2px 8px;border-radius:20px;white-space:nowrap}
+.base-propria{background:var(--ok-a);color:var(--ok)}
+.base-similares{background:var(--att-a);color:var(--att)}
+.base-sem_base{background:#F0F1F0;color:var(--brand-gray)}
+.suggest-price{color:var(--ok);font-weight:600}
+.dash{color:var(--ink-4)}
+.empty{text-align:center;padding:44px 20px;color:var(--ink-3);font-size:13px}
+.empty svg{width:34px;height:34px;color:var(--ink-4);margin-bottom:10px}
+
+/* ---------- DRAWER (análise do item) ---------- */
+.scrim{position:fixed;inset:0;background:rgba(49,39,131,.18);opacity:0;pointer-events:none;transition:opacity .2s;z-index:40}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;height:100vh;width:560px;max-width:94vw;background:var(--bg);
+  border-left:1px solid var(--line);transform:translateX(100%);transition:transform .26s cubic-bezier(.4,0,.2,1);z-index:41;
+  display:flex;flex-direction:column;overflow-y:auto}
+.drawer.on{transform:none}
+.dhead{position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--line);padding:15px 20px;
+  display:flex;align-items:flex-start;gap:12px;z-index:2}
+.dhead .dt{flex:1;min-width:0}
+.dhead .dt h3{font-size:15px;font-weight:650;letter-spacing:-.01em}
+.dhead .dt .sub{font-size:11.5px;color:var(--ink-3);font-family:var(--mono);margin-top:2px}
+.dclose{width:30px;height:30px;border-radius:7px;border:1px solid var(--line);background:var(--panel);
+  display:grid;place-items:center;cursor:pointer;color:var(--ink-3);flex:none}
+.dclose:hover{background:var(--panel-2)}
+.dclose svg{width:15px;height:15px}
+.dbody{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+.block{background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.block-h{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);font-weight:700;
+  padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.block-h .demo{margin-left:auto;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;
+  color:var(--att);background:var(--att-a);padding:2px 7px;border-radius:20px}
+.kvs{padding:6px 14px}
+.kv{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--line-2);font-size:12.5px}
+.kv:last-child{border-bottom:none}
+.kv .k{color:var(--ink-3)}
+.kv .v{font-weight:600}
+.kv .v.num{font-variant-numeric:tabular-nums}
+/* fatores de risco */
+.factors{padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.risco-explica{margin:12px 14px 4px;padding:11px 13px;background:var(--panel-2);border-radius:8px;font-size:12.5px;line-height:1.55;color:var(--ink-2);border-left:3px solid var(--mod)}
+.factor{display:flex;align-items:flex-start;gap:9px;font-size:12.5px;line-height:1.4}
+.factor i{width:8px;height:8px;border-radius:50%;flex:none;margin-top:5px}
+.factor.f-hi i{background:var(--hi-mark)} .factor.f-mod i{background:var(--mod-mark)}
+.factor.f-att i{background:var(--att-mark)} .factor.f-ok i{background:var(--ok-mark)}
+/* mini tabela lojas */
+.mtable{width:100%;border-collapse:collapse;font-size:12px}
+.mtable th{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-4);font-weight:650;text-align:left;padding:7px 14px;border-bottom:1px solid var(--line)}
+.mtable th.r{text-align:right}
+.mtable td{padding:7px 14px;border-bottom:1px solid var(--line-2)}
+.mtable td.r{text-align:right;font-variant-numeric:tabular-nums}
+.mtable tr:last-child td{border-bottom:none}
+.mtable tr.self{background:var(--accent-a)}
+.mtable tr.self td{font-weight:650;color:var(--accent)}
+.mtable .off{color:var(--hi);font-weight:600}
+/* sugestão de preço */
+.price-cmp{display:flex;align-items:stretch;gap:0;padding:14px}
+.price-cmp .pc{flex:1;text-align:center;padding:6px}
+.price-cmp .pc .l{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);font-weight:600;margin-bottom:5px}
+.price-cmp .pc .v{font-size:22px;font-weight:680;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.price-cmp .pc.cur .v{color:var(--ink-3)}
+.price-cmp .pc.sug .v{color:var(--ok)}
+.price-cmp .arrow{display:grid;place-items:center;color:var(--ink-4);padding:0 4px}
+.price-cmp .arrow svg{width:20px;height:20px}
+.mrow{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
+.mrow .mc{padding:10px 14px;text-align:center;border-right:1px solid var(--line-2)}
+.mrow .mc:last-child{border-right:none}
+.mrow .mc .l{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);font-weight:600;margin-bottom:3px}
+.mrow .mc .v{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
+.motivo{padding:12px 14px;font-size:12.5px;line-height:1.55;color:var(--ink-2);background:var(--panel-2);border-top:1px solid var(--line)}
+.motivo b{color:var(--ink)}
+/* score */
+
+/* ---------- R$ EM RISCO (melhoria 1) ---------- */
+.risk-money{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line-2)}
+.rm-cell{background:var(--panel);padding:11px 13px}
+.rm-l{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);font-weight:600;margin-bottom:5px;line-height:1.3}
+.rm-v{font-size:15px;font-weight:680;font-variant-numeric:tabular-nums}
+.rm-bar{height:6px;background:var(--ok-a);margin:0}
+.rm-bar span{display:block;height:100%;background:var(--hi-mark)}
+/* ---------- SIMULAÇÃO ATUAL × COM AÇÃO (melhoria 2) ---------- */
+.sim-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.sim-table th{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-4);font-weight:650;text-align:left;padding:8px 14px;border-bottom:1px solid var(--line)}
+.sim-table th.r{text-align:right}
+.sim-table td{padding:8px 14px;border-bottom:1px solid var(--line-2)}
+.sim-table td.r{text-align:right;font-variant-numeric:tabular-nums}
+.sim-table tr:last-child td{border-bottom:none}
+.sim-ar{color:var(--ink-4);font-weight:700;width:24px}
+.sim-evit{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 14px;
+  background:var(--ok-a);border-top:1px solid var(--line)}
+.se-l{font-size:12px;font-weight:700;color:var(--ink)}
+.se-note{font-size:10.5px;color:var(--ink-3);margin-top:2px}
+.se-v{font-size:19px;font-weight:750;color:var(--ok);font-variant-numeric:tabular-nums}
+/* ---------- RANKING (melhoria 3) ---------- */
+.rank-n{font-size:11px;font-weight:800;margin-right:1px}
+
+.score-line{display:flex;align-items:center;gap:10px;padding:11px 14px;border-top:1px solid var(--line)}
+.score-line .sl{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);font-weight:600}
+.score-track{flex:1;height:7px;background:var(--line);border-radius:5px;overflow:hidden}
+.score-track span{display:block;height:100%;border-radius:5px}
+.score-val{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+/* botões de decisão */
+.decide{position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:12px 20px;
+  display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.dbtn{height:38px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font:inherit;font-size:13px;
+  font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;transition:.12s;color:var(--ink)}
+.dbtn svg{width:15px;height:15px}
+.dbtn:hover{background:var(--panel-2)}
+.dbtn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.dbtn.ok:hover{filter:brightness(1.05)}
+.dbtn.rej:hover{border-color:var(--hi);color:var(--hi)}
+.dbtn.full{grid-column:1/-1}
+
+/* ---------- REGRAS ---------- */
+.rules-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:900px}
+.rcard{background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.rrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 15px;border-bottom:1px solid var(--line-2)}
+.rrow:last-child{border-bottom:none}
+.rrow .ri{min-width:0}
+.rrow .ri b{font-size:12.5px;font-weight:600;display:block}
+.rrow .ri span{font-size:11px;color:var(--ink-3)}
+.rin{display:flex;align-items:center;gap:6px;flex:none}
+.rin input{width:72px;height:32px;border:1px solid #C9D7CE;border-radius:7px;padding:0 10px;font:inherit;
+  font-size:13px;text-align:right;font-variant-numeric:tabular-nums;color:#242724;
+  background-color:#FFFFFF;color-scheme:light;-webkit-text-fill-color:#242724;
+  box-shadow:inset 0 1px 2px rgba(36,39,36,.04);transition:border-color .12s,box-shadow .12s,background-color .12s}
+.rin input:hover{border-color:#9AB5A3;background-color:#FFFFFF}
+.rin input:focus{outline:none;border-color:var(--accent);background-color:#FFFFFF;
+  box-shadow:0 0 0 3px rgba(0,130,55,.12);-webkit-text-fill-color:#242724}
+.rin .suf{font-size:11.5px;color:var(--ink-3);min-width:26px}
+.rin select.sel{height:32px}
+.tog{width:38px;height:22px;border-radius:20px;background:var(--line);position:relative;cursor:pointer;transition:.15s;flex:none}
+.tog::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.tog.on{background:var(--ok)}.tog.on::after{transform:translateX(16px)}
+.principle{margin-top:14px;padding:13px 15px;background:var(--att-a);border:1px solid #E8D98A;border-radius:9px;
+  font-size:12.5px;line-height:1.55;color:var(--att);max-width:900px}
+.principle b{color:var(--ink)}
+
+/* ---------- HISTÓRICO ---------- */
+.hstatus{font-size:11px;font-weight:600;padding:2px 9px;border-radius:20px}
+.hs-ap{background:var(--ok-a);color:var(--ok)}
+.hs-ed{background:var(--accent-a);color:var(--accent)}
+.hs-re{background:var(--hi-a);color:var(--hi)}
+.hs-mo{background:var(--att-a);color:var(--att)}
+
+/* ---------- TOAST ---------- */
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(16px);z-index:60;padding:11px 18px;
+  border-radius:9px;font-size:12.5px;font-weight:600;background:var(--ink);color:#fff;opacity:0;transition:.25s;
+  box-shadow:0 8px 30px rgba(0,0,0,.22);pointer-events:none}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.ok{background:var(--ok)} #toast.rej{background:var(--hi)}
+
+/* ---------- MODAL EDIT ---------- */
+.mscrim{position:fixed;inset:0;background:rgba(49,39,131,.30);display:grid;place-items:center;z-index:70;
+  opacity:0;pointer-events:none;transition:.2s;padding:20px}
+.mscrim.on{opacity:1;pointer-events:auto}
+.modal{background:var(--panel);border-radius:11px;width:400px;max-width:100%;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.modal h3{font-size:16px;font-weight:650;margin-bottom:5px}
+.modal p{font-size:12.5px;color:var(--ink-3);margin-bottom:16px;line-height:1.5}
+.modal input{width:100%;height:40px;border:1px solid var(--line);border-radius:8px;padding:0 13px;font:inherit;
+  font-size:15px;font-variant-numeric:tabular-nums;color:var(--ink);margin-bottom:8px}
+.modal input:focus{outline:none;border-color:var(--accent)}
+.modal .warn{font-size:11.5px;color:var(--hi);min-height:16px;margin-bottom:12px}
+.modal .mbtns{display:flex;gap:9px;justify-content:flex-end}
+
+
+/* ---------- ACOMPANHAMENTO ---------- */
+.cycle{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);
+  border-radius:9px;padding:12px 15px;margin-bottom:16px}
+.cycle .cy{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--ink-2)}
+.cycle .cn{width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;
+  font-size:11px;font-weight:700;flex:none}
+.cycle .cyar{color:var(--ink-4);font-weight:700}
+.kstrip-acomp{grid-template-columns:repeat(5,1fr)}
+.kstrip-acomp .kbox{padding:11px 13px}
+.kstrip-acomp .kv{font-size:20px}
+.method{margin-top:16px;background:#EFF6FA;border:1px solid #CFE2EF;border-radius:9px;padding:14px 16px;max-width:1000px}
+.method-h{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--brand-blue);margin-bottom:8px}
+.method-h svg{width:16px;height:16px}
+.method p{font-size:12.5px;line-height:1.6;color:var(--ink-2);margin-bottom:6px}
+.method p:last-child{margin-bottom:0}
+.method b{color:var(--ink)}
+.ba-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line-2)}
+.ba-col{background:var(--panel);padding:12px 14px}
+.ba-l{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);font-weight:600;margin-bottom:5px}
+.ba-v{font-size:14px;font-variant-numeric:tabular-nums}
+.ba-d{font-size:12px;font-weight:600;margin-top:2px}
+
+
+/* ---------- INTERAÇÃO E HIERARQUIA VISUAL ---------- */
+:root{--shadow-soft:0 8px 24px rgba(28,48,36,.07);--focus-ring:0 0 0 3px rgba(0,130,55,.14)}
+button,select,input{font-family:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:none;box-shadow:var(--focus-ring);border-color:var(--accent)}
+.nav a,.tb-btn,.dbtn,.drawer-tab,.kbox.click{transition:background .16s ease,border-color .16s ease,color .16s ease,transform .16s ease,box-shadow .16s ease}
+.nav a:active,.tb-btn:active,.dbtn:active,.drawer-tab:active{transform:translateY(1px)}
+.topbar{min-height:62px;height:auto;flex-wrap:wrap;padding-top:8px;padding-bottom:8px;gap:10px}
+.store-chip{display:flex;align-items:center;gap:8px;padding:5px 10px;background:var(--accent-a);border:1px solid #D3E7D9;border-radius:8px;white-space:nowrap}
+.store-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(0,130,55,.10)}
+.store-chip small{display:block;font-size:9px;letter-spacing:.08em;color:var(--ink-3);font-weight:700;line-height:1.1}
+.store-chip b{display:block;font-size:12px;color:var(--ok);line-height:1.3}
+.family-control{display:flex;align-items:center;gap:7px;padding-left:8px;border-left:1px solid var(--line);white-space:nowrap}
+.family-control>span{font-size:9px;letter-spacing:.07em;color:var(--ink-3);font-weight:800}
+.family-control select{max-width:210px;min-width:145px;height:34px;font-weight:650;color:var(--ink)}
+.scope-banner{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;padding:15px 18px;background:linear-gradient(110deg,#fff 0%,#F1F7F3 100%);border:1px solid #D9E8DE;border-radius:11px;box-shadow:var(--shadow-soft)}
+.scope-copy{min-width:0}.scope-eyebrow{display:block;font-size:9.5px;letter-spacing:.09em;color:var(--brand-green);font-weight:800;margin-bottom:3px}
+.scope-copy strong{font-size:16px;color:var(--brand-purple);font-weight:750}.scope-copy p{font-size:11.5px;color:var(--ink-3);margin-top:3px}.scope-copy p b{color:var(--ink)}.scope-meta{display:block;margin-top:4px;color:var(--ink-4);font-size:10px}
+.scope-count{min-width:100px;text-align:right;border-left:1px solid #D8E6DC;padding-left:18px}.scope-count b{display:block;font-size:22px;color:var(--brand-green);font-variant-numeric:tabular-nums}.scope-count span{font-size:10px;color:var(--ink-3);font-weight:600}
+.kbox{box-shadow:0 1px 2px rgba(20,40,28,.025)}.kbox.click:hover{border-color:#9BC5A7;box-shadow:var(--shadow-soft);transform:translateY(-2px)}
+.k-hint{margin-top:4px;font-size:10px;color:var(--ink-4);line-height:1.35}
+.filter-panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:13px;box-shadow:0 2px 9px rgba(20,40,28,.025)}
+.filter-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}.filter-heading b{display:block;font-size:12.5px;color:var(--ink)}.filter-heading span{display:block;font-size:10.5px;color:var(--ink-3);margin-top:1px}
+.filter-heading .clear-btn{height:29px;font-size:11px}
+.fbar{margin-bottom:0;gap:8px}.search input,.sel,.stock-min input{transition:border-color .15s,box-shadow .15s,background .15s}.search input:hover,.sel:hover,.stock-min input:hover{border-color:#A7BCAF}
+.stock-min{height:34px;display:flex;align-items:center;gap:7px;padding:0 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink-3);font-size:10.5px;font-weight:600;white-space:nowrap}
+.stock-min input{width:62px;height:26px;border:0;border-left:1px solid var(--line);padding-left:8px;font-size:12px;color:var(--ink);font-variant-numeric:tabular-nums;outline:none;background:transparent}
+.stock-min input:focus{box-shadow:none;border-color:var(--accent)}
+.sort-select{font-weight:650!important;color:var(--brand-green)!important;border-color:#C9E0D0!important;background-color:#F8FCF9!important}
+.twrap{box-shadow:0 3px 12px rgba(20,40,28,.035)}
+.thead-info{background:#fff}.thead-info h2{color:var(--brand-purple)}
+.sort-h{cursor:pointer}.sort-h.sort{color:var(--brand-green);background:#EDF6F0}.sort-h.sort .ar{opacity:1}
+tbody tr:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-a)}
+.act-link{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:6px;background:#EFF6FA}.act-link:after{content:'→';font-size:14px;line-height:10px}.act-link:hover{background:#DFEDF5}
+.drawer{overscroll-behavior:contain;box-shadow:-16px 0 48px rgba(28,38,32,.12)}
+.dhead{align-items:center}.dhead .dt h3{line-height:1.3}.dclose{width:34px;height:34px}
+.drawer-tabs{position:sticky;top:82px;z-index:4;display:flex;gap:5px;padding:9px 16px;background:rgba(255,255,255,.96);border-bottom:1px solid var(--line);overflow-x:auto;backdrop-filter:blur(10px)}
+.drawer-tab{flex:0 0 auto;border:1px solid transparent;border-radius:7px;background:transparent;padding:7px 11px;font-size:11.5px;font-weight:650;color:var(--ink-3);cursor:pointer;white-space:nowrap}
+.drawer-tab:hover{background:var(--panel-2);color:var(--ink)}.drawer-tab.on{background:var(--accent-a);border-color:#D4E7D9;color:var(--accent)}
+.dbody .block{scroll-margin-top:120px;transition:border-color .15s,box-shadow .15s}.dbody .block:target{border-color:#A9CBB4;box-shadow:var(--shadow-soft)}
+.current-tag{margin-left:auto;padding:3px 7px;border-radius:20px;background:var(--ok-a);color:var(--ok);font-size:9px;letter-spacing:.06em;font-weight:800}
+.current-snapshot{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line-2);border-bottom:1px solid var(--line)}
+.current-snapshot>div{background:#FBFDFC;padding:10px 12px;min-width:0}.current-snapshot span{display:block;color:var(--ink-3);font-size:9.5px;text-transform:uppercase;letter-spacing:.04em;font-weight:700}.current-snapshot b{display:block;margin-top:3px;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.decide{backdrop-filter:blur(10px);box-shadow:0 -5px 18px rgba(20,40,28,.04)}
+.dbtn{min-height:40px}.dbtn.ok{box-shadow:0 4px 10px rgba(0,130,55,.18)}.dbtn.ok:hover{transform:translateY(-1px);box-shadow:0 7px 15px rgba(0,130,55,.22)}.dbtn.rej:hover{background:var(--hi-a)}
+#toast{max-width:min(92vw,560px);text-align:center}
+.content{animation:contentIn .2s ease both}@keyframes contentIn{from{opacity:.65;transform:translateY(4px)}to{opacity:1;transform:none}}
+.kstrip-acomp{grid-template-columns:repeat(3,1fr)}
+@media(max-width:1100px){.topbar .path{display:none}.kstrip{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:860px){
+  html,body{max-width:100%;overflow-x:hidden}
+  .app{grid-template-columns:minmax(0,1fr);width:100%;min-width:0;overflow-x:hidden}
+  .side{display:flex;position:sticky;top:0;z-index:30;height:auto;width:100%;min-width:0;max-width:100%;border-right:none;border-bottom:1px solid var(--line);box-shadow:0 3px 12px rgba(20,40,28,.05)}
+  .brand{width:100%;min-width:0;padding:8px 14px;border-bottom:none}.brand .logo{width:27px;height:27px}.brand b{font-size:12px}.brand span{display:none}
+  .nav{width:100%;min-width:0;max-width:100%;padding:0 8px 8px;flex-direction:row;gap:5px;overflow-x:auto;scrollbar-width:thin}
+  .nav-lbl{display:none}.nav a{flex:0 0 auto;white-space:nowrap;padding:7px 10px;font-size:11.5px}.nav a .cnt{font-size:10px}
+  .side-foot{display:none}.main{width:100%;min-width:0;max-width:100%}.topbar{top:88px;width:100%;min-width:0;max-width:100%;padding:8px 14px;min-height:58px;z-index:20}.content{width:100%;min-width:0;max-width:100%;padding:14px;overflow-x:hidden}
+}
+@media(max-width:680px){
+  .topbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 10px;padding:9px 14px}
+  .topbar .sp,.topbar .path{display:none}.topbar h1{grid-column:1;grid-row:1;min-width:0}
+  .store-chip{grid-column:2;grid-row:1;margin:0}.family-control{grid-column:1 / -1;grid-row:2;display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;width:100%;min-width:0;border-left:none;border-top:1px solid var(--line);padding:8px 0 0;white-space:normal}
+  .family-control>span{font-size:9px;white-space:nowrap}.family-control select{width:100%;min-width:0;max-width:none;height:36px}
+  .topbar #btnExportar{grid-column:1 / -1;grid-row:3;width:100%;justify-content:center}
+  .modal{width:min(400px,calc(100vw - 32px))}.mscrim{padding:12px}
+  .kstrip{grid-template-columns:repeat(2,minmax(0,1fr))}.kstrip-acomp{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .scope-banner{padding:12px}.scope-copy strong{font-size:14px}.scope-count{min-width:78px;padding-left:10px}.scope-count b{font-size:18px}
+  .fbar>*{flex:1 1 145px}.search{max-width:none;min-width:100%}.stock-min{justify-content:space-between}.stock-min input{flex:0 0 62px}.sort-select{min-width:100%}
+  .drawer{width:100%;max-width:100vw;right:0}.dhead{padding:12px 14px}.dbody{padding:12px;gap:10px}.drawer-tabs{top:64px;padding:7px 10px}.current-snapshot{grid-template-columns:repeat(2,1fr)}.decide{padding:10px;gap:7px}
+}
+@media(max-width:390px){.kstrip{grid-template-columns:1fr}.scope-banner{align-items:flex-start}.scope-count{min-width:68px}.nav a{padding:7px 8px}.dhead .dt h3{font-size:13px}}
+
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- SIDEBAR -->
+  <aside class="side">
+    <div class="brand">
+      <div class="logo" id="brandLogo"></div>
+      <div><b>Giro NewParts</b><span>Motor de Pricing</span></div>
+    </div>
+    <nav class="nav" id="nav">
+      <div class="nav-lbl">Operação</div>
+      <a data-v="geral" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Visão geral</a>
+      <a data-v="risco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg>Itens em risco<span class="cnt" id="cRisco">0</span></a>
+      <a data-v="aprovacao"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Aprovação<span class="cnt" id="cApr">0</span></a>
+      <div class="nav-lbl">Sistema</div>
+      <a data-v="regras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M4 20V10M4 6V4M10 20v-6M10 10V4M16 20v-3M16 13V4M4 10a2 2 0 0 0 0 4M10 14a2 2 0 0 0 0-4M16 17a2 2 0 0 0 0-4"/></svg>Regras do motor</a>
+    </nav>
+    <div class="side-foot">
+      Motor ativo<div class="mode-pill"><i></i> Modo conservador</div>
+      <div id="fonteDadosPill" style="margin-top:8px;font-size:11px;color:var(--ink-3)"></div>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <div class="main">
+    <div class="topbar">
+      <h1 id="tbH1">Visão geral</h1>
+      <span class="path" id="tbPath">/ Estoque, risco e acompanhamento — NewParts</span>
+      <span class="sp"></span>
+      <div class="store-chip" title="Escopo desta análise"><span class="store-dot"></span><span><small>LOJA</small><b>Menil.Cotia</b></span></div>
+      <label class="family-control" for="fFamiliaGlobal"><span>FAMÍLIA EM FOCO</span><select class="sel" id="fFamiliaGlobal"><option value="">Todas as famílias</option></select></label>
+      <button class="tb-btn" id="btnExportar" style="display:none" onclick="exportarInput()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>Exportar aprovados</button>
+    </div>
+    <div class="content" id="view"></div>
+  </div>
+</div>
+
+<!-- DRAWER -->
+<div class="scrim" id="scrim" onclick="closeDrawer()"></div>
+<aside class="drawer" id="drawer"></aside>
+
+<!-- MODAL EDITAR -->
+<div class="mscrim" id="mscrim">
+  <div class="modal">
+    <h3>Editar preço</h3>
+    <p id="mDesc"></p>
+    <input type="number" id="mInput" step="0.01">
+    <div class="warn" id="mWarn"></div>
+    <div class="mbtns">
+      <button class="dbtn" style="padding:0 16px" onclick="closeEdit()">Cancelar</button>
+      <button class="dbtn ok" style="padding:0 16px" id="mSave">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ============================================================
+   LOGO — engrenagem (peça) + seta de giro (movimento)
+   Desenhada em SVG, gerada proceduralmente.
+   ============================================================ */
+(function(){
+  function gearPath(cx,cy,teeth,R,r,wTop,wBot){
+    const pts=[];
+    for(let i=0;i<teeth;i++){
+      const a0=(i/teeth)*Math.PI*2, a1=((i+0.5)/teeth)*Math.PI*2;
+      pts.push([cx+Math.cos(a0-wTop)*R, cy+Math.sin(a0-wTop)*R]);
+      pts.push([cx+Math.cos(a0+wTop)*R, cy+Math.sin(a0+wTop)*R]);
+      pts.push([cx+Math.cos(a1-wBot)*r, cy+Math.sin(a1-wBot)*r]);
+      pts.push([cx+Math.cos(a1+wBot)*r, cy+Math.sin(a1+wBot)*r]);
+    }
+    return pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(2)+' '+p[1].toFixed(2)).join(' ')+'Z';
+  }
+  const gear=gearPath(12,11,7,7.4,5.3,0.17,0.20);
+  const svg=`<svg viewBox="0 0 24 24" width="62%" height="62%" fill="none">
+    <path d="${gear}" fill="#fff"/>
+    <circle cx="12" cy="11" r="2.3" fill="#312783"/>
+    <path d="M4.6 15.6a8 8 0 0 0 1.9 2.5" stroke="#95C11F" stroke-width="1.9" stroke-linecap="round"/>
+    <path d="M6.7 18.0l-2 .2 .3-2" stroke="#95C11F" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`;
+  const el=document.getElementById('brandLogo'); if(el)el.innerHTML=svg;
+})();
+
+/* ============================================================
+   FORMATADORES
+   ============================================================ */
+const BRL=n=>'R$ '+n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const BRLk=n=>n>=1000?'R$ '+(n/1000).toFixed(0)+' mil':'R$ '+Math.round(n);
+const INT=n=>Math.round(n).toLocaleString('pt-BR');
+const N1=n=>n.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
+const PCT=n=>(n>=0?'+':'−')+Math.abs(n*100).toFixed(1).replace('.',',')+'%';
+
+/* ============================================================
+   CONFIGURAÇÕES DO MOTOR (editáveis · item 11)
+   ============================================================ */
+const LIQUIDO=0.80; // preço líquido = cheio × 0,80
+/* Parâmetros alinhados ao modelo de Power BI (Fortbras):
+   mês comercial = 30 dias · meta de cobertura = 120 dias (4 meses de CMV) */
+const DIAS_MES=30;
+const CFG_DEFAULT={
+  margemMinima:0.22, margemAlvo:0.30, limiteReducao:0.05, limiteAumento:0.05,
+  metaDias:120,          // política de estoque meta (dias de cobertura)
+  ddeAtencao:150,        // acima da meta mas ainda sem risco forte
+  giroBaixo:2.0, giroAlto:5.0,
+  estoqueBaixoUn:5,      // estoque baixo (un): não reduzir preço abaixo disto (regra 9)
+  vmdMin:0.05,           // VMD mínimo para o item ser "vivo" (abaixo ~ parado)
+  minVendas:10,          // vendas mínimas no histórico para confiar na recomendação
+  mesesMinimos:3,        // marca nova: 3 meses próprios já bastam como base mínima
+  aceleracaoForte:0.12,  // tendência acima disto = venda acelerando (não reduzir)
+  modo:'conservador'
+};
+let CFG={...CFG_DEFAULT};
+function cfgLoad(){try{const r=localStorage.getItem('gnp_op_cfg');if(r)CFG={...CFG_DEFAULT,...JSON.parse(r)};}catch(e){}}
+function cfgSave(){try{localStorage.setItem('gnp_op_cfg',JSON.stringify(CFG));}catch(e){}}
+function cfgReset(){CFG={...CFG_DEFAULT};cfgSave();}
+
+/* ============================================================
+   MÉTRICAS DE ESTOQUE — fórmulas do modelo Power BI (DAX)
+   CMV Diário      = CMV Mensal / 30
+   Dias de Estoque = Estoque R$ / CMV Diário
+   Estoque Ideal   = metaDias × CMV Diário   (padrão 120)
+   Dias em Excesso = max(0, DDE − metaDias)
+   Excesso R$      = max(0, Estoque R$ − Estoque Ideal)
+   ============================================================ */
+function cmvDiario(it){ return it.cmvMensal/DIAS_MES; }                 // DIVIDE([CMV Mensal],30,0)
+function diasEstoque(it){ const d=cmvDiario(it); return d>0? it.estoqueRS/d : 0; } // DDE
+function estoqueIdealRS(it){ return CFG.metaDias * cmvDiario(it); }     // 120 × CMV Diário
+function diasExcesso(it){ const diff=diasEstoque(it)-CFG.metaDias; return diff>0?diff:0; }
+function excessoRS(it){ const diff=it.estoqueRS-estoqueIdealRS(it); return diff>0?diff:0; }
+
+/* ============================================================
+   DADOS (demonstração) — cada item traz os campos do BI:
+   BANDEIRA, DS_MARCA, R$ Estoque disp, R$ CMV, Dias de estoque, EstoqueQuantItem
+   ============================================================ */
+const CATS=['Filtro de óleo','Pastilha de freio','Correia dentada','Amortecedor','Vela de ignição',
+  "Bomba d'água",'Disco de freio','Rolamento','Junta homocinética','Sensor de rotação',
+  'Bobina de ignição','Kit de embreagem','Coxim do motor','Terminal de direção','Bieleta'];
+const BANDEIRAS=['Barra Funda','Menil','BFU','Fortbras'];   // BANDEIRA
+const REGIONAIS=['SP-Capital','SP-Interior','Sul','Nordeste'];
+const LOJAS=['BFU · Barra Funda','Menil · Osasco','Menil · Guarulhos','BFU · Santo André'];
+const ABC=['A','A','B','B','B','C','C','C'];
+let SEED=7; function rnd(){SEED=(SEED*1103515245+12345)&0x7fffffff;return SEED/0x7fffffff;}
+
+function makeItems(n){
+  const arr=[];
+  for(let i=0;i<n;i++){
+    const cat=CATS[i%8]; // menos categorias → mais itens por categoria (permite estimar por semelhantes)
+    const preco=+(22+rnd()*180).toFixed(2);             // preço cheio (unitário)
+    const margemLiq=0.20+rnd()*0.22;
+    const custo=+(preco*LIQUIDO*(1-margemLiq)).toFixed(2); // custo unitário
+    const stk=Math.floor(4+rnd()*90);                    // EstoqueQuantItem (quantidade)
+    // R$ Estoque disp = quantidade × custo unitário
+    const estoqueRS=+(stk*custo).toFixed(2);
+    // CMV mensal (R$): definido a partir de um DDE-alvo com distribuição
+    // equilibrada (saudáveis, atenção e risco), para uma demo realista.
+    // DDE = Estoque R$ / (CMV Mensal/30)  ⇒  CMV Mensal = Estoque R$ × 30 / DDE
+    const faixa=rnd();
+    let ddeAlvo;
+    if(faixa<0.42) ddeAlvo=Math.round(45+rnd()*70);        // ~45–115d saudável (abaixo da meta)
+    else if(faixa<0.62) ddeAlvo=Math.round(120+rnd()*40);  // ~120–160d atenção
+    else ddeAlvo=Math.round(160+rnd()*140);                // ~160–300d risco
+    const cmvMensal=+(estoqueRS*DIAS_MES/ddeAlvo).toFixed(2);
+    const curvaReg=ABC[Math.floor(rnd()*ABC.length)];
+    const nLojas=4;
+    // marca NOVA: muitos itens com poucos meses de histórico próprio (1 a 8)
+    const histMeses=1+Math.floor(rnd()*8);
+    // VMD (Venda Média Diária, em unidades): CMV diário ÷ custo unitário
+    const vmd=+((cmvMensal/DIAS_MES)/Math.max(0.01,custo)).toFixed(2);
+    // tendência de venda: variação % dos últimos 3 meses (negativa = caindo)
+    const tendencia=+((rnd()-0.55)*0.5).toFixed(2);        // ~ -27% a +22%
+    // vendas dos últimos 3 períodos (unidades/mês) coerentes com o VMD e a tendência
+    const base=vmd*DIAS_MES;
+    const vendas=[
+      Math.max(0,Math.round(base*(1-tendencia))),
+      Math.max(0,Math.round(base*(1-tendencia/2))),
+      Math.max(0,Math.round(base))
+    ];
+    const totalVendas=vendas.reduce((a,b)=>a+b,0);
+    // eventos pontuais podem distorcer o VMD — flag para cautela
+    const eventoPontual=rnd()<0.12;
+    const it={
+      codigo:String(100000+Math.floor(rnd()*899999)),
+      nome:cat+' '+['Std','Plus','HD','Pro'][i%4]+' '+(120+i),
+      cat, categoria:cat, marca:'NewParts', bandeira:BANDEIRAS[i%BANDEIRAS.length], abc:ABC[i%ABC.length], curvaReg,
+      regional:REGIONAIS[i%REGIONAIS.length], loja:LOJAS[i%LOJAS.length],
+      preco, custo, stk, estoqueRS, cmvMensal, nLojas, histMeses,
+      vmd, tendencia, vendas, totalVendas, eventoPontual
+    };
+    // giro (×/mês) para exibição: CMV mensal / estoque R$
+    it.giro=+((cmvMensal/Math.max(1,estoqueRS))).toFixed(2);
+    // sinais derivados da tendência (substituem os flags aleatórios antigos)
+    it.vendaCaindo = it.tendencia < -0.08;
+    it.vendaAcelerando = it.tendencia > 0.12;   // regra 9: não reduzir se acelerando forte
+    it.estoqueSubindo = it.giro < 0.5;
+    // casos especiais para demonstrar as travas (regra 9):
+    if(i===5){ it.vmd=0; it.vendas=[0,0,0]; it.totalVendas=0; it.cmvMensal=0; } // VMD = 0 → crítico à parte
+    if(i===11){ it.histMeses=0; it.vmd=0; it.vendas=[0,0,0]; it.totalVendas=0; } // item recém-lançado, zero histórico próprio
+    if(i===17){ it.stk=3; it.estoqueRS=+(3*it.custo).toFixed(2); }               // estoque baixo → não reduzir
+    arr.push(it);
+  }
+  return arr;
+}
+/* ============================================================
+   CARGA DE DADOS REAIS (SSAS_ESTOQUE) — com fallback para demo
+   ------------------------------------------------------------
+   Se dados_newparts.js carregou com sucesso (RAW_NEWPARTS definido),
+   converte cada item real para o mesmo formato de objeto que makeItems()
+   já produzia, recalculando os campos derivados (giro, sinais de
+   tendência) exatamente como no gerador de demonstração — o motor,
+   as regras e as telas abaixo não precisam saber a origem do dado.
+   Caso contrário (arquivo ausente/erro), mantém o comportamento
+   original: 26 itens fictícios com semente fixa.
+   ============================================================ */
+function hidratarItemReal(raw){
+  const it = {
+    codigo: String(raw.codigo),
+    nome: raw.nome,
+    cat: raw.cat,
+    categoria: raw.categoria || 'Sem categoria',
+    marca: raw.marca || 'NewParts',
+    bandeira: raw.bandeira || 'Não mapeado',
+    abc: raw.abc || 'B',
+    curvaReg: raw.curvaReg || 'B',
+    regional: raw.regional || 'Não mapeado',
+    loja: raw.loja || 'Não mapeado',
+    preco: raw.preco == null ? null : Number(raw.preco),
+    custo: raw.custo == null ? null : Number(raw.custo), stk: raw.stk,
+    precoLiquidoReferencia: raw.precoLiquidoReferencia == null ? null : Number(raw.precoLiquidoReferencia),
+    margemReferencia: raw.margemReferencia == null ? null : Number(raw.margemReferencia),
+    precoOriginalReferencia: raw.precoOriginalReferencia == null ? null : Number(raw.precoOriginalReferencia),
+    precoBancoDados: raw.precoBancoDados == null ? null : Number(raw.precoBancoDados),
+    precoEncontradoPlanilha: raw.precoEncontradoPlanilha === true,
+    precoEncontradoBanco: raw.precoEncontradoBanco === true,
+    custoEncontradoBanco: raw.custoEncontradoBanco === true,
+    precoFonte: raw.precoFonte || 'Fonte não identificada',
+    custoFonte: raw.custoFonte || 'Fonte não identificada',
+    fontePricing: raw.fontePricing || (raw.precoEncontradoPlanilha ? 'BASE_BARBARESCO' : 'SEM_FONTE'),
+    precoReferenciaStatus: raw.precoReferenciaStatus || 'SEM_VALIDACAO_FONTE',
+    codigoPlanilha: raw.codigoPlanilha || '',
+    descontoVenda: raw.descontoVenda == null ? 0.20 : Number(raw.descontoVenda),
+    lucroReferencia: raw.lucroReferencia == null ? null : Number(raw.lucroReferencia),
+    deducoesImplicitasPct: raw.deducoesImplicitasPct == null ? null : Number(raw.deducoesImplicitasPct),
+    deducoesDisponiveis: raw.deducoesDisponiveis === true,
+    estoqueRS: raw.estoqueRS, cmvMensal: raw.cmvMensal, nLojas: 4,
+    lojasMenil: Array.isArray(raw.lojasMenil) ? raw.lojasMenil : [],
+    histMeses: raw.histMeses,
+    vmd: raw.vmd, tendencia: raw.tendencia,
+    vendas: raw.vendas, totalVendas: raw.totalVendas,
+    eventoPontual: false, // não inferido a partir dos dados reais nesta versão
+  };
+  // mesmos campos derivados calculados em makeItems() para itens de demo
+  it.giro = +((it.cmvMensal/Math.max(1,it.estoqueRS))).toFixed(2);
+  it.vendaCaindo = it.tendencia < -0.08;
+  it.vendaAcelerando = it.tendencia > 0.12;
+  it.estoqueSubindo = it.giro < 0.5;
+  return it;
+}
+
+function carregarItens(){
+  if(typeof RAW_NEWPARTS !== 'undefined' && Array.isArray(RAW_NEWPARTS.itens) && RAW_NEWPARTS.itens.length){
+    console.info(`Dados reais carregados: ${RAW_NEWPARTS.itens.length} itens Newparts `+
+      `(fonte: ${RAW_NEWPARTS.meta && RAW_NEWPARTS.meta.fonte}, gerado em ${RAW_NEWPARTS.meta && RAW_NEWPARTS.meta.data_geracao}).`);
+    if(RAW_NEWPARTS.meta && RAW_NEWPARTS.meta.aviso_dimensoes_nao_mapeadas){
+      console.warn('Aviso do extrator:', RAW_NEWPARTS.meta.aviso_dimensoes_nao_mapeadas);
+    }
+    return RAW_NEWPARTS.itens.map(hidratarItemReal);
+  }
+  console.warn('dados_newparts.js ausente ou vazio — carregando 26 itens de DEMONSTRAÇÃO (fictícios).');
+  return makeItems(26);
+}
+let ITEMS=carregarItens();
+const ITENS_POR_CATEGORIA=new Map();
+function indexarCategorias(){
+  ITENS_POR_CATEGORIA.clear();
+  ITEMS.forEach(it=>{if(!ITENS_POR_CATEGORIA.has(it.cat))ITENS_POR_CATEGORIA.set(it.cat,[]);ITENS_POR_CATEGORIA.get(it.cat).push(it);});
+}
+indexarCategorias();
+
+// Escopo operacional: esta versão trabalha exclusivamente com Menil.Cotia.
+// A família selecionada limita as telas de análise sem alterar a base carregada.
+let familiaFoco='';
+try{
+  const familiaSalva=localStorage.getItem('gnp_op_familia')||'';
+  if(ITEMS.some(it=>it.cat===familiaSalva)) familiaFoco=familiaSalva;
+}catch(e){}
+function itensDaFamilia(){ return familiaFoco ? ITEMS.filter(it=>it.cat===familiaFoco) : ITEMS; }
+function configurarSeletorFamilia(){
+  const sel=document.getElementById('fFamiliaGlobal');
+  if(!sel)return;
+  const cats=[...new Set(ITEMS.map(it=>it.cat).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  sel.innerHTML='<option value="">Todas as famílias</option>'+cats.map(c=>`<option value="${c.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}">${c}</option>`).join('');
+  sel.value=familiaFoco;
+  sel.onchange=()=>{
+    familiaFoco=sel.value;
+    try{localStorage.setItem('gnp_op_familia',familiaFoco);}catch(e){}
+    filtros={busca:'',regional:'',risco:'',categoria:''};
+    fAcomp={busca:'',tipo:'',resultado:'',categoria:''};
+    closeDrawer();
+    render();
+    toast(familiaFoco?`Família em foco: ${familiaFoco}`:'Exibindo todas as famílias','ok');
+  };
+}
+function escopoResumo(){
+  const qtd=itensDaFamilia().length;
+  const metaDados=(typeof RAW_NEWPARTS!=='undefined'&&RAW_NEWPARTS.meta)?RAW_NEWPARTS.meta:{};
+  const posicao=metaDados.data_posicao_estoque||'não informada';
+  const geracao=metaDados.data_geracao||'não informada';
+  return `<div class="scope-banner"><div class="scope-copy"><span class="scope-eyebrow">ESCOPO OPERACIONAL</span><strong>Menil.Cotia · NewParts</strong><p>${familiaFoco?`Análise concentrada na família <b>${familiaFoco}</b>.`:'Selecione uma família no topo para concentrar a análise em um único grupo.'}</p><small class="scope-meta">Última posição de estoque: ${posicao} · Dados gerados em: ${geracao}</small></div><div class="scope-count"><b>${INT(qtd)}</b><span>SKUs no escopo</span></div></div>`;
+}
+
+// Indicador visual no rodapé da sidebar: deixa explícito se o dashboard está
+// rodando com dados reais (SSAS_ESTOQUE) ou com a demonstração fictícia —
+// evita qualquer dúvida ao abrir o arquivo sem o dados_newparts.js ao lado.
+(function marcarFonteDados(){
+  const el = document.getElementById('fonteDadosPill');
+  if(!el) return;
+  if(typeof RAW_NEWPARTS !== 'undefined' && Array.isArray(RAW_NEWPARTS.itens) && RAW_NEWPARTS.itens.length){
+    const meta = RAW_NEWPARTS.meta || {};
+    const audit=meta.auditoria_precos||{};
+    const precosResumo=`Pricing: ${audit.correspondencias_base_barbaresco??'—'} na Base Barbaresco · ${audit.fallbacks_ssas??0} no SSAS · ${audit.itens_aguardando_fallback_ssas??0} aguardando consulta`;
+    el.innerHTML = `🟢 Dados reais · ${meta.marca||''} <br>Gerado em ${meta.data_geracao||'—'}<br>Base de Pricing: ${meta.pricing_base_atualizada_em||'—'}<br>${precosResumo}`;
+  }else{
+    el.innerHTML = `🟡 Dados de demonstração <br>(fictícios — dados_newparts.js não carregado)`;
+  }
+})();
+
+/* ============================================================
+   MOTOR — margem, indicadores, classificação de risco, sugestão
+   ============================================================ */
+function precoLiquido(p,desconto=0.20){
+  const taxa=1-Math.max(0,Math.min(0.95,Number(desconto)));
+  return Number.isFinite(Number(p))&&Number(p)>0?+(Number(p)*taxa).toFixed(2):null;
+}
+function precoLiquidoItem(it){
+  if(!it || !Number.isFinite(Number(it.preco)) || Number(it.preco)<=0) return null;
+  if(it.precoLiquidoReferencia!=null && it.precoOriginalReferencia!=null
+      && Math.abs(Number(it.preco)-Number(it.precoOriginalReferencia))<0.005){
+    return Number(it.precoLiquidoReferencia);
+  }
+  return precoLiquido(it.preco,it.descontoVenda);
+}
+function margemDe(preco,custo,desconto=0.20,deducoes=0){
+  const l=precoLiquido(preco,desconto);
+  return l>0&&Number.isFinite(Number(custo))?1-Number(custo)/l-(Number(deducoes)||0):null;
+}
+function margemItem(it){
+  if(!it || !(Number(it.custo)>0)) return null;
+  if(it.margemReferencia!=null && it.precoOriginalReferencia!=null
+      && it.preco!=null && Math.abs(Number(it.preco)-Number(it.precoOriginalReferencia))<0.005){
+    return Number(it.margemReferencia);
+  }
+  return it.preco!=null?margemDe(it.preco,it.custo,it.descontoVenda,it.deducoesImplicitasPct||0):null;
+}
+function temDadosPricing(it){return !!(it && Number(it.custo)>0 && (it.precoEncontradoPlanilha || it.custoEncontradoBanco || it.precoEncontradoBanco));}
+function fontePricingLabel(it){
+  if(it&&it.precoEncontradoPlanilha)return 'Base Barbaresco';
+  if(it&&(it.precoEncontradoBanco||it.custoEncontradoBanco))return 'Fallback SSAS';
+  if(it&&it.fontePricing==='AGUARDANDO_FALLBACK_SSAS')return 'Aguardando fallback SSAS';
+  return 'Sem fonte de preço/custo';
+}
+function precoOuAviso(it){
+  if(it&&it.preco!=null&&it.precoEncontradoPlanilha)return BRL(it.preco);
+  if(it&&it.preco!=null&&it.precoEncontradoBanco)return BRL(it.preco)+' · SSAS';
+  if(it&&it.fontePricing==='AGUARDANDO_FALLBACK_SSAS')return 'Aguardando consulta SSAS';
+  if(it&&it.custoEncontradoBanco)return 'Preço não localizado no SSAS';
+  return 'Não localizado na base nem no SSAS';
+}
+function margemOuAviso(it,casas=1){const m=margemItem(it);return m==null?'—':(m*100).toFixed(casas)+'%';}
+
+/* ============================================================
+   BASE DE ANÁLISE — cascata para a marca NOVA (NewParts):
+   1) se o item tem ≥ mesesMinimos (3) de histórico próprio e vendas
+      suficientes → usa os dados do próprio item ('propria').
+   2) senão, estima VMD/tendência por ITENS SEMELHANTES (mesma
+      categoria/curva) dos últimos meses → base 'similares'.
+   3) se nem semelhantes existem → 'sem_base' (não recomenda).
+   Retorna: {fonte, vmd, tendencia, confiancaBase(0-1), rotulo, nSim}
+   ============================================================ */
+function baseAnaliseCalcular(it){
+  const proprio = it.histMeses>=CFG.mesesMinimos && it.totalVendas>=CFG.minVendas && it.vmd>0;
+  if(proprio){
+    // base curta (3-5 meses) tem confiança um pouco menor que base longa
+    const conf = it.histMeses>=6?1.0:0.8;
+    const rotulo = it.histMeses>=6?'Histórico próprio':`Histórico próprio curto (${it.histMeses}m)`;
+    return {fonte:'propria', vmd:it.vmd, tendencia:it.tendencia, confiancaBase:conf, rotulo, nSim:0};
+  }
+  // --- estima por itens semelhantes (mesma categoria; reforço se mesma curva) ---
+  // um item serve de REFERÊNCIA se tem VMD vivo e ao menos alguns meses (não precisa
+  // do mínimo de vendas exigido para o item ser analisado por si só).
+  const similares = (ITENS_POR_CATEGORIA.get(it.cat)||[]).filter(o=>o.codigo!==it.codigo
+    && o.histMeses>=2 && o.vmd>0);
+  if(similares.length>=1){
+    // média (ponderada levemente por mesma curva ABC)
+    let sv=0,st=0,sw=0;
+    similares.forEach(o=>{ const w=(o.abc===it.abc?1.5:1); sv+=o.vmd*w; st+=o.tendencia*w; sw+=w; });
+    const vmdEst=+(sv/sw).toFixed(2), tendEst=+(st/sw).toFixed(2);
+    // confiança da estimativa cresce com o nº de semelhantes, teto 0,7
+    const conf=Math.min(0.7, 0.35+similares.length*0.09);
+    return {fonte:'similares', vmd:vmdEst, tendencia:tendEst, confiancaBase:conf,
+      rotulo:`Estimado por ${similares.length} ${similares.length===1?'item semelhante':'itens semelhantes'}`, nSim:similares.length};
+  }
+  // sem base própria e sem semelhantes suficientes
+  return {fonte:'sem_base', vmd:it.vmd, tendencia:it.tendencia, confiancaBase:0,
+    rotulo:'Sem base de dados suficiente', nSim:similares.length};
+}
+// Cache de cálculo: a base do item não muda quando a tela é filtrada.
+// O índice por categoria evita percorrer todo o portfólio para cada SKU.
+const CACHE_MOTOR={base:new Map(),risco:new Map(),sugestao:new Map()};
+function limparCacheMotor(){CACHE_MOTOR.base.clear();CACHE_MOTOR.risco.clear();CACHE_MOTOR.sugestao.clear();}
+function baseAnalise(it){
+  if(!it)return {fonte:'sem_base',vmd:0,tendencia:0,confiancaBase:0,rotulo:'Sem base de dados suficiente',nSim:0};
+  if(!CACHE_MOTOR.base.has(it.codigo))CACHE_MOTOR.base.set(it.codigo,baseAnaliseCalcular(it));
+  return CACHE_MOTOR.base.get(it.codigo);
+}
+// VMD efetivo (do item ou estimado) — usado no motor
+function vmdEfetivo(it){ return baseAnalise(it).vmd; }
+
+/* coleta indicadores de risco de excesso — baseados nas métricas do BI */
+function indicadores(it){
+  const ind=[];
+  const m=margemItem(it);
+  const dde=diasEstoque(it);
+  const excRS=excessoRS(it);
+  const diasExc=diasExcesso(it);
+  // indicador principal: dias de estoque acima da meta (120 dias)
+  if(dde>CFG.metaDias){
+    const w = dde>CFG.ddeAtencao ? 'hi' : 'mod';
+    ind.push({t:'Dias de estoque acima da meta',w,v:`${Math.round(dde)}d (meta ${CFG.metaDias}d)`});
+  }
+  // excesso em R$ (capital parado acima do estoque ideal)
+  if(excRS>0) ind.push({t:'Excesso de estoque em R$',w:'mod',v:BRLk(excRS)});
+  // VMD baixo/zero (velocidade de venda)
+  if(it.vmd<=0) ind.push({t:'VMD zero — item parado',w:'hi',v:'0 un/dia'});
+  else if(it.vmd<CFG.vmdMin) ind.push({t:'VMD muito baixo',w:'hi',v:`${N1(it.vmd)} un/dia`});
+  // queda de vendas no histórico
+  if(it.vendaCaindo) ind.push({t:'Queda de vendas',w:'mod',v:`${Math.round(it.tendencia*100)}% (3m)`});
+  // dias em excesso
+  if(diasExc>60) ind.push({t:'Dias em excesso elevado',w:'mod',v:`${Math.round(diasExc)}d`});
+  // giro baixo (CMV/estoque)
+  if(it.giro<CFG.giroBaixo) ind.push({t:'Giro abaixo da referência',w:'hi',v:`${N1(it.giro)}×/mês`});
+  else if(it.giro<CFG.giroAlto) ind.push({t:'Giro em desaceleração',w:'att',v:`${N1(it.giro)}×/mês`});
+  // sinais complementares
+  if(it.estoqueSubindo) ind.push({t:'Giro muito baixo',w:'att',v:''});
+  if('C'.includes(it.curvaReg)) ind.push({t:'Curva regional fraca',w:'mod',v:`Curva ${it.curvaReg}`});
+  if(m>CFG.margemMinima+0.05) ind.push({t:'Margem folgada sobre o mínimo',w:'ok',v:`${(m*100).toFixed(0)}%`});
+  return ind;
+}
+
+/* classificação de risco — regra 9:
+   - sem histórico suficiente → 'semdados' (não recomenda)
+   - VMD = 0 (item parado com estoque) → 'critico' à parte
+   - senão, ancorada no DDE vs meta + indicadores */
+function classificaCalcular(it){
+  const b=baseAnalise(it);
+  const dde=diasEstoque(it);
+  // sem base própria NEM semelhantes: só classifica se o estoque em R$/DDE já denuncia
+  // excesso (isso não depende de histórico de vendas); senão, 'semdados'.
+  if(b.fonte==='sem_base'){
+    if(it.vmd<=0 && it.stk>CFG.estoqueBaixoUn) return 'critico'; // parado com estoque
+    if(dde>CFG.ddeAtencao) return 'alto';                        // excesso evidente pelo DDE
+    return 'semdados';
+  }
+  const ind=indicadores(it);
+  const fortes=ind.filter(x=>x.w==='hi'||x.w==='mod').length;
+  // VMD zero (efetivo) com estoque em mãos = capital totalmente parado → crítico
+  if(b.vmd<=0 && it.stk>CFG.estoqueBaixoUn) return 'critico';
+  // dentro da meta: saudável (a não ser que haja vários sinais fortes)
+  if(dde<=CFG.metaDias) return fortes>=3?'moderado':'normal';
+  // acima da meta: gravidade cresce com o DDE e com os indicadores
+  if(dde>CFG.ddeAtencao && fortes>=3) return 'critico';
+  if(dde>CFG.ddeAtencao || fortes>=3) return 'alto';
+  if(fortes>=2) return 'moderado';
+  return 'atencao';
+}
+function classifica(it){
+  if(!it)return 'semdados';
+  if(!CACHE_MOTOR.risco.has(it.codigo))CACHE_MOTOR.risco.set(it.codigo,classificaCalcular(it));
+  return CACHE_MOTOR.risco.get(it.codigo);
+}
+const RISCO={
+  critico:{lbl:'Crítico',cls:'p-hi',acao:'Ver detalhe',prio:'Crítica',emoji:'🔴'},
+  alto:{lbl:'Alto',cls:'p-mod',acao:'Ver detalhe',prio:'Alta',emoji:'🟠'},
+  moderado:{lbl:'Moderado',cls:'p-att',acao:'Analisar',prio:'Média',emoji:'🟡'},
+  atencao:{lbl:'Atenção',cls:'p-att',acao:'Monitorar',prio:'Baixa',emoji:'🟡'},
+  normal:{lbl:'Saudável',cls:'p-ok',acao:'Manter',prio:'—',emoji:'🟢'},
+  semdados:{lbl:'Sem histórico',cls:'p-semd',acao:'Dados insuficientes',prio:'—',emoji:'⚪'}
+};
+
+/* score de confiança 0–100 */
+function faixa(s){ if(s>=80)return{cls:'p-ok',cor:'var(--ok)',txt:'Segura'}; if(s>=60)return{cls:'p-att',cor:'var(--att)',txt:'Moderada'}; return{cls:'p-hi',cor:'var(--hi)',txt:'Baixa'}; }
+function scoreDe(it,ind,cut,novaMargem){
+  const b=baseAnalise(it);
+  let s=44;
+  s+=Math.min(30,ind.filter(x=>x.w!=='ok').length*9);   // força dos indicadores (até +30)
+  const folga=novaMargem-CFG.margemMinima;
+  s+=folga>=0.06?12:(folga>=0.03?7:2);                   // folga de margem
+  s+=cut<=0.03?10:(cut<=CFG.limiteReducao?6:0);          // tamanho da alteração
+  // qualidade da BASE: própria longa não penaliza; estimada/curta desconta um pouco.
+  // (1.0 → 0 desconto; 0.5 → −11; 0.0 → −22) — mantém conservador sem travar a marca nova.
+  s-=Math.round((1-b.confiancaBase)*22);
+  return Math.max(0,Math.min(100,Math.round(s)));
+}
+
+function precoMinimoMargem(it){
+  const custo=Number(it&&it.custo);
+  if(!Number.isFinite(custo)||custo<=0)return null;
+  const desconto=Number.isFinite(Number(it.descontoVenda))?Number(it.descontoVenda):0.20;
+  const taxaLiquida=1-Math.max(0,Math.min(0.95,desconto));
+  const deducoes=Number.isFinite(Number(it.deducoesImplicitasPct))?Number(it.deducoesImplicitasPct):0;
+  const denominador=1-CFG.margemMinima-deducoes;
+  if(taxaLiquida<=0||denominador<=0)return null;
+  // Na Base Barbaresco, LB/%MG permite derivar as deduções implícitas.
+  // No fallback SSAS não há campo equivalente; calcula-se margem bruta sem dedução adicional.
+  const liquidoNecessario=custo/denominador;
+  const cheio=Math.ceil((liquidoNecessario/taxaLiquida-1e-9)*100)/100;
+  const liquido=precoLiquido(cheio,desconto);
+  const lucro=liquido*(1-deducoes)-custo;
+  const margem=liquido>0?lucro/liquido:null;
+  return {
+    precoCheio:+cheio.toFixed(2),
+    precoLiquido:liquido,
+    margem,
+    lucroUnitario:+lucro.toFixed(2),
+    desconto,
+    deducoesImplicitasPct:deducoes,
+    fonteDeducoes:it.deducoesDisponiveis?'Base Barbaresco (PV REAL, CUSTO e LB)':'Sem campo equivalente no SSAS; margem bruta estimada'
+  };
+}
+const LOJAS_MENIL_META=(()=>{
+  try{
+    if(typeof RAW_NEWPARTS==='undefined'||!RAW_NEWPARTS||!RAW_NEWPARTS.meta)return {};
+    return RAW_NEWPARTS.meta.comparativo_lojas_menil||{};
+  }catch(e){return {};}
+})();
+const MESES_VENDAS_LOJAS=Array.isArray(LOJAS_MENIL_META.meses_vendas)
+  ?LOJAS_MENIL_META.meses_vendas:[];
+function lojasMenilDoItem(it){
+  if(!it||!Array.isArray(it.lojasMenil))return [];
+  return it.lojasMenil
+    .filter(l=>l&&l.loja&&String(l.loja).toLowerCase()!==String(it.loja||'').toLowerCase())
+    .map(l=>{
+      const estoque=Math.max(0,Number(l.estoque)||0);
+      const estoqueRS=Math.max(0,Number(l.estoqueRS)||0);
+      const cmvMensal=Math.max(0,Number(l.cmvMensal)||0);
+      const giro=Number.isFinite(Number(l.giro))?Number(l.giro):(estoqueRS>0?cmvMensal/estoqueRS:0);
+      const curva=String(l.curva||'—').trim().toUpperCase();
+      const temVendasPayload=Array.isArray(l.vendasMensais);
+      const vendasMensais=temVendasPayload
+        ?l.vendasMensais.map(v=>Math.max(0,Number(v)||0)):[];
+      const vendas12m=Number.isFinite(Number(l.vendas12m))
+        ?Number(l.vendas12m)
+        :vendasMensais.reduce((a,b)=>a+b,0);
+      const vendas3m=Number.isFinite(Number(l.vendas3m))
+        ?Number(l.vendas3m)
+        :vendasMensais.slice(-3).reduce((a,b)=>a+b,0);
+      const vendasMesAtual=Number.isFinite(Number(l.vendasMesAtual))
+        ?Math.max(0,Number(l.vendasMesAtual))
+        :0;
+      const mesesComVenda=Number.isFinite(Number(l.mesesComVenda))
+        ?Number(l.mesesComVenda)
+        :vendasMensais.filter(v=>v>0).length;
+      let ultimaVenda=l.ultimaVenda?String(l.ultimaVenda):null;
+      if(!ultimaVenda&&vendasMensais.length){
+        for(let i=vendasMensais.length-1;i>=0;i--){
+          if(vendasMensais[i]>0){ultimaVenda=MESES_VENDAS_LOJAS[i]||null;break;}
+        }
+      }
+      return {loja:String(l.loja),estoque,estoqueRS,cmvMensal,giro,curva,
+        temVendasPayload,vendasMensais,vendas12m,vendas3m,vendasMesAtual,
+        mesesComVenda,ultimaVenda};
+    })
+    .sort((a,b)=>a.loja.localeCompare(b.loja,'pt-BR'));
+}
+function calcularAjustePreco(it){
+  const atual=Number(it&&it.preco);
+  if(!Number.isFinite(atual)||atual<=0)return null;
+  const piso=precoMinimoMargem(it);
+  const pisoPreco=piso?Number(piso.precoCheio):null;
+  const alvoBruto=atual*(1-CFG.limiteReducao);
+  const alvoBase=pisoPreco!=null?Math.max(pisoPreco,alvoBruto):alvoBruto;
+  const precoSugerido=+Math.min(atual,Math.max(0,alvoBase)).toFixed(2);
+  const reducaoPct=atual>0?(atual-precoSugerido)/atual:0;
+  // Guardas: não faz sentido cortar preço de item com poucas unidades em mãos
+  // (risco de ruptura) nem de item com vendas em aceleração (o problema não é
+  // preço). Nesses casos a recomendação é manter e repor/observar.
+  const stk=Math.max(0,Number(it&&it.stk)||0);
+  const tendencia=Number(it&&it.tendencia)||0;
+  const vendasAcelerando=tendencia>0.10&&Number(baseAnalise(it).vmd)>0;
+  const estoqueBaixo=stk<=CFG.estoqueBaixoUn;
+  const impedimento=estoqueBaixo?'ESTOQUE_BAIXO':(vendasAcelerando?'VENDAS_ACELERANDO':null);
+  return {
+    precoAtual:+atual.toFixed(2),
+    precoSugerido,
+    reducaoPct,
+    piso:pisoPreco,
+    margemNoPiso:piso?piso.margem:null,
+    estoqueBaixo,
+    vendasAcelerando,
+    impedimento,
+    viavel:!impedimento&&reducaoPct>=0.005
+  };
+}
+function avaliarRemanejamento(it){
+  const lojas=lojasMenilDoItem(it);
+  const vmdCotia=Number(baseAnalise(it).vmd)||0;
+  const reservaCotia=Math.max(CFG.estoqueBaixoUn,Math.ceil(vmdCotia*DIAS_MES));
+  const disponivelCotia=Math.max(0,Math.floor((Number(it&&it.stk)||0)-reservaCotia));
+  const coberturaAlvoDias=CFG.metaDias*0.75;
+  const mesesParaCoberturaAlvo=coberturaAlvoDias/DIAS_MES;
+  const historicoDisponivel=lojas.some(l=>l.temVendasPayload);
+
+  const avaliadas=lojas.map(l=>{
+    // Demanda recente (3 meses completos) tem prioridade sobre o histórico
+    // antigo; a média de 12 meses só é usada quando não há venda recente.
+    const demandaMensal=l.vendas3m>0
+      ?l.vendas3m/3
+      :(l.vendas12m>0?l.vendas12m/12:0);
+    const coberturaDias=demandaMensal>0?(l.estoque/demandaMensal)*DIAS_MES:null;
+    const estoqueIdeal=demandaMensal*mesesParaCoberturaAlvo;
+    const faltaDestino=Math.max(0,Math.ceil(estoqueIdeal-l.estoque));
+    const consistencia=Math.min(1,l.mesesComVenda/12);
+    let score=0;
+    if(l.vendas3m>0)score+=45;
+    else if(l.vendas12m>0)score+=15;
+    score+=Math.round(consistencia*20);
+    if(l.vendasMesAtual>0)score+=10;
+    if(coberturaDias!=null&&coberturaDias<CFG.metaDias)score+=20;
+    if(coberturaDias!=null&&coberturaDias<60)score+=5;
+    if(l.estoque<=0&&demandaMensal>0)score+=5;
+    score=Math.min(100,score);
+    // "Vale transferir" exige venda recente e recorrente no destino e espaço
+    // real de estoque (abaixo de 75% da cobertura meta).
+    const demandaComprovada=l.vendas3m>0&&l.mesesComVenda>=2;
+    const elegivel=demandaComprovada&&coberturaDias!=null
+      &&coberturaDias<coberturaAlvoDias&&faltaDestino>0;
+    return {...l,vende:l.vendas12m>0,vendeRecente:l.vendas3m>0,
+      demandaMensal,coberturaDias,estoqueIdeal,faltaDestino,consistencia,
+      score,demandaComprovada,elegivel,quantidade:0,recomendada:false};
+  }).sort((a,b)=>b.score-a.score||b.vendas3m-a.vendas3m||b.vendas12m-a.vendas12m);
+
+  // Distribui o saldo transferível de Cotia entre os destinos elegíveis,
+  // do maior score para o menor, sem prometer mais do que existe.
+  let restante=disponivelCotia;
+  avaliadas.forEach(l=>{
+    if(!l.elegivel||restante<=0)return;
+    const qtd=Math.min(restante,l.faltaDestino);
+    if(qtd>0){
+      l.quantidade=qtd;
+      l.recomendada=true;
+      restante-=qtd;
+    }
+  });
+  const recomendadas=avaliadas.filter(l=>l.recomendada);
+  const melhor=recomendadas[0]||null;
+  const algumaDemanda=avaliadas.some(l=>l.vendas12m>0);
+  const algumaDemandaRecente=avaliadas.some(l=>l.vendas3m>0);
+  const temExcesso=diasEstoque(it)>CFG.metaDias||excessoRS(it)>0;
+  const ajustePreco=calcularAjustePreco(it);
+
+  let recomendacao='MANTER';
+  let mensagem;
+  if(!lojas.length){
+    recomendacao='SEM_DADOS';
+    mensagem='Comparativo ainda não disponível. Execute o extrator atualizado para consultar as demais lojas próprias da Menil.';
+  }else if(!historicoDisponivel){
+    recomendacao='SEM_DADOS';
+    mensagem='O comparativo destas lojas ainda não tem histórico de vendas. Execute o extrator atualizado para carregar os campos MovimentoVendaJAN..DEZ e MovimentoVendaMESATUAL.';
+  }else if(melhor){
+    recomendacao='TRANSFERIR';
+    const total=recomendadas.reduce((a,l)=>a+l.quantidade,0);
+    const destinos=recomendadas
+      .map(l=>`${l.loja} (${INT(l.quantidade)} un.)`)
+      .join(', ');
+    mensagem=`Há demanda comprovada em ${destinos}: ${melhor.loja} vendeu ${INT(melhor.vendas3m)} un. nos últimos 3 meses e ${INT(melhor.vendas12m)} un. em 12 meses (última venda em ${melhor.ultimaVenda||'—'}), com cobertura de ${melhor.coberturaDias==null?'—':Math.round(melhor.coberturaDias)+' dias'}. O modelo indica transferir até ${INT(total)} un. de Cotia, preservando a reserva mínima.`;
+  }else if(temExcesso&&ajustePreco&&ajustePreco.viavel){
+    recomendacao='AJUSTE_PRECO';
+    const motivo=algumaDemandaRecente
+      ?'Há venda em outras lojas, mas não há saldo em Cotia ou necessidade de estoque no destino que justifique a transferência.'
+      :'Nenhuma loja reúne venda recente, recorrência e necessidade de estoque que justifiquem a transferência.';
+    mensagem=`${motivo} Como Cotia está acima da cobertura meta, recomenda-se ajustar o preço de ${BRL(ajustePreco.precoAtual)} para ${BRL(ajustePreco.precoSugerido)} (${(ajustePreco.reducaoPct*100).toFixed(1)}%), respeitando o piso de margem de ${(CFG.margemMinima*100).toFixed(0)}%.`;
+  }else if(temExcesso&&ajustePreco&&ajustePreco.impedimento==='ESTOQUE_BAIXO'){
+    recomendacao='MANTER';
+    const stk=Math.max(0,Number(it.stk)||0);
+    const motivo=Number(it.vmd)>0
+      ?`há demanda local e reduzir preço elevaria o risco de ruptura`
+      :`há poucas unidades e o ganho de uma redução de 5% não compensa o esforço operacional`;
+    mensagem=`Não há demanda que justifique transferência e Cotia aparece acima da cobertura meta em R$, mas ${motivo} (${INT(stk)} un. em mãos; limite de segurança: ${CFG.estoqueBaixoUn} un.). Manter o preço e priorizar transferência, descontinuidade ou ação pontual.`;
+  }else if(temExcesso&&ajustePreco&&ajustePreco.impedimento==='VENDAS_ACELERANDO'){
+    recomendacao='MANTER';
+    mensagem=`Não há demanda que justifique transferência e Cotia está acima da cobertura meta, mas as vendas estão em aceleração (${Math.round((Number(it.tendencia)||0)*100)}% nos últimos 3 meses). Reduzir preço não é necessário; manter e reavaliar se a tendência virar.`;
+  }else if(temExcesso&&ajustePreco){
+    recomendacao='AJUSTE_PRECO';
+    const motivo=algumaDemandaRecente
+      ?'Há venda em outras lojas, mas não há saldo/destino que justifique a transferência.'
+      :'Não há demanda que justifique transferência.';
+    mensagem=`${motivo} Cotia está acima da cobertura meta, mas o preço atual de ${BRL(ajustePreco.precoAtual)} já está no piso de margem (${(CFG.margemMinima*100).toFixed(0)}%): não há espaço para redução. Avalie descontinuidade, negociação com o fornecedor ou ação promocional pontual.`;
+  }else if(temExcesso&&!ajustePreco){
+    recomendacao='AJUSTE_PRECO';
+    mensagem='Nenhuma loja reúne demanda que justifique a transferência e Cotia está acima da cobertura meta. Não foi possível calcular o ajuste de preço porque o custo unitário está ausente ou inválido.';
+  }else if(disponivelCotia<=0&&(algumaDemandaRecente||algumaDemanda)){
+    recomendacao='SEM_SALDO';
+    mensagem=algumaDemandaRecente
+      ?'Há venda recente do item em outras lojas, mas Cotia não tem saldo transferível após a reserva mínima e não há excesso local que justifique redução de preço. Manter e monitorar.'
+      :'Há venda do item em outras lojas, mas sem venda recente suficiente, sem saldo transferível em Cotia e sem excesso local. Manter e monitorar.';
+  }else if(algumaDemandaRecente){
+    recomendacao='MANTER';
+    mensagem='Há venda recente em outras lojas, mas elas já têm estoque suficiente para a cobertura meta; a transferência não se justifica e Cotia não está em excesso. Manter e monitorar.';
+  }else{
+    recomendacao='MANTER';
+    mensagem='Não há venda confirmada nas outras lojas Menil para este item na janela consultada e Cotia não apresenta excesso de cobertura. Manter e monitorar.';
+  }
+  return {lojas:avaliadas,melhor,recomendadas,disponivelCotia,reservaCotia,
+    mensagem,recomendado:!!melhor,recomendacao,ajustePreco,
+    temExcesso,algumaDemanda,algumaDemandaRecente,historicoDisponivel};
+}
+
+/* Pricing: calcula o piso de venda por margem mínima e avalia remanejamento real. */
+function sugerirCalcular(it){
+  const risco=classifica(it);
+  const ind=indicadores(it);
+  const minimo=precoMinimoMargem(it);
+  const remanejamento=avaliarRemanejamento(it);
+  const margemAtual=margemItem(it);
+  const lucroAtual=(()=>{
+    if(it.precoEncontradoPlanilha && it.lucroReferencia!=null)return Number(it.lucroReferencia);
+    const liq=precoLiquidoItem(it);
+    return liq!=null&&Number.isFinite(Number(it.custo))?+(liq*(1-(Number(it.deducoesImplicitasPct)||0))-Number(it.custo)).toFixed(2):null;
+  })();
+  const motivo=minimo
+    ?`Preço mínimo calculado para Menil.Cotia com margem mínima de ${(CFG.margemMinima*100).toFixed(0)}%. ${remanejamento.mensagem}`
+    :'Preço mínimo indisponível: o custo unitário não está válido para calcular a margem.';
+  return {
+    risco,ind,margemAtual,manter:true,
+    novoPreco:minimo?minimo.precoCheio:null,
+    novaMargem:minimo?minimo.margem:null,
+    precoMinimo:minimo,lucroAtual,remanejamento,
+    cut:0,score:remanejamento.melhor?remanejamento.melhor.score:0,
+    fonte:'custo_e_cotacao',baseRotulo:fontePricingLabel(it),
+    motivo,explicacao:motivo
+  };
+}
+function sugerir(it){
+  if(!it)return {manter:true,novoPreco:null,novaMargem:null,cut:0,score:0,ind:[],motivo:'Item não encontrado'};
+  if(!CACHE_MOTOR.sugestao.has(it.codigo))CACHE_MOTOR.sugestao.set(it.codigo,sugerirCalcular(it));
+  return CACHE_MOTOR.sugestao.get(it.codigo);
+}
+
+/* ============================================================
+   ESTADO — aprovação e histórico persistidos no navegador
+   Mantém compatibilidade com os dados salvos pelas versões anteriores.
+   ============================================================ */
+let approvalQueue = [];
+let decisionLog = [];
+const USUARIO = 'Usuário';
+
+function persist(){
+  try{
+    localStorage.setItem('gnp_op_apr', JSON.stringify(approvalQueue));
+    localStorage.setItem('gnp_op_dec', JSON.stringify(decisionLog));
+  }catch(e){
+    console.warn('Não foi possível salvar o histórico local do Giro NewParts:', e);
+  }
+}
+
+function loadState(){
+  try{
+    const aprovacao = JSON.parse(localStorage.getItem('gnp_op_apr') || '[]');
+    approvalQueue = Array.isArray(aprovacao) ? aprovacao : [];
+  }catch(e){
+    approvalQueue = [];
+    console.warn('Fila de aprovação local inválida; iniciando vazia.', e);
+  }
+  try{
+    const historico = JSON.parse(localStorage.getItem('gnp_op_dec') || '[]');
+    decisionLog = Array.isArray(historico) ? historico : [];
+  }catch(e){
+    decisionLog = [];
+    console.warn('Histórico local inválido; iniciando vazio.', e);
+  }
+}
+
+function registrar(s,precoAprovado,status){
+  const it=ITEMS.find(x=>x.codigo===s.codigo);
+  // Tipo de ação registrado: preço, remanejamento ou monitoramento.
+  const tipoAcao = (precoAprovado!=null && it) ? 'Preço' : 'Monitoramento';
+  // --- ANTES (estado no momento da ação) ---
+  const vmdAntes = it?it.vmd:0;
+  const cobAntes = it?diasEstoque(it):0;
+  const estAntes = it?it.stk:0;
+  // --- DEPOIS (estimativa de acompanhamento; não é retorno real do BI) ---
+  // A estimativa é exibida apenas no detalhe do SKU, com aviso de que não é atualização real do BI.
+  let s2=((parseInt(s.codigo)*2654435761)>>>0)%2147483647 || 12345; const rr=()=>{s2=(s2*48271)%2147483647;return s2/2147483647;};
+  let vmdDepois, efetiva;
+  {
+    const f=0.9+rr()*0.2;
+    vmdDepois=+(vmdAntes*f).toFixed(2);
+    efetiva=vmdDepois>=vmdAntes*0.9;
+  }
+  const varVmd = vmdAntes>0 ? (vmdDepois/vmdAntes-1) : 0;
+  // cobertura e estoque depois: se o giro melhorou, caem
+  const fatorGiro = vmdDepois>0 ? vmdAntes/vmdDepois : 1;
+  const cobDepois = +(cobAntes*fatorGiro).toFixed(0);
+  const estDepois = Math.max(0, Math.round(estAntes*(0.80+ (vmdDepois<vmdAntes?0.12:0))));
+  const estoqueEvitadoRS = it ? Math.max(0,(estAntes-estDepois))*it.custo : 0;
+
+  decisionLog.unshift({
+    codigo:s.codigo,nome:s.nome,cat:it?it.cat:'',marca:it?it.marca:'',bandeira:it?it.bandeira:'',
+    precoAnterior:s.precoAnterior,precoSugerido:s.precoSugerido,precoAprovado,
+    custoUnitario:it?it.custo:null,
+    margemAnterior:s.margemAnterior,
+    margemFinal:precoAprovado?margemDe(precoAprovado,it?it.custo:0):s.margemFinal,
+    score:s.score,indicadores:s.indicadores,regras:s.regras,motivo:s.motivo,
+    usuario:USUARIO,data:new Date().toISOString(),status,
+    // --- campos do ciclo de acompanhamento ---
+    tipoAcao,
+    vmdAntes, vmdDepois, varVmd,
+    cobAntes:Math.round(cobAntes), cobDepois,
+    estAntes, estDepois, estoqueEvitadoRS,
+    // resultado só existe para ações concretas; rejeição/monitoramento ficam à parte
+    resultado: (status==='Aprovado'||status==='Editado') ? (efetiva?'Efetiva':'Não efetiva')
+              : (status==='Monitoramento'?'Em monitoramento':'—')
+  });
+  persist();
+}
+
+/* ============================================================
+   TOAST
+   ============================================================ */
+let toastT;
+function toast(msg,tipo){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.className='on'+(tipo?' '+tipo:'');
+  clearTimeout(toastT); toastT=setTimeout(()=>t.className='',3200);
+}
+
+/* ============================================================
+   NAVEGAÇÃO
+   ============================================================ */
+const META={
+  geral:['Visão geral','/ Estoque, risco e acompanhamento — NewParts'],
+  risco:['Itens em risco','/ Fila operacional'],
+  aprovacao:['Aprovação','/ Pronto para exportar'],
+  regras:['Regras do motor','/ Parâmetros conservadores']
+};
+let viewAtual='geral';
+function navigate(v){
+  viewAtual=v;
+  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
+  document.getElementById('tbH1').textContent=META[v][0];
+  document.getElementById('tbPath').textContent=META[v][1];
+  // "Exportar aprovados" só aparece na aba de Aprovação
+  const btnExp=document.getElementById('btnExportar');
+  if(btnExp) btnExp.style.display = (v==='aprovacao') ? '' : 'none';
+  render();
+  window.scrollTo(0,0);
+}
+document.querySelectorAll('#nav a').forEach(a=>{a.setAttribute('tabindex','0');a.setAttribute('role','button');a.onclick=()=>navigate(a.dataset.v);a.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();navigate(a.dataset.v);}};});
+
+function updateCounters(){
+  const base=itensDaFamilia();
+  const risco=base.filter(it=>['critico','alto','moderado'].includes(classifica(it))).length;
+  document.getElementById('cRisco').textContent=risco;
+  const aprovados=decisionLog.filter(d=>(d.status==='Aprovado'||d.status==='Editado')&&d.precoAprovado!=null&&(!familiaFoco||d.cat===familiaFoco)).length;
+  document.getElementById('cApr').textContent=aprovados;
+}
+
+/* ============================================================
+   RENDER
+   ============================================================ */
+function render(){
+  const v=document.getElementById('view');
+  if(viewAtual==='geral') v.innerHTML=viewGeral();
+  else if(viewAtual==='risco') v.innerHTML=viewRisco();
+  else if(viewAtual==='aprovacao') v.innerHTML=viewAprovacao();
+  else if(viewAtual==='regras') v.innerHTML=viewRegras();
+  updateCounters();
+  bindTable();
+}
+
+/* KPIs — visão geral da NewParts */
+function kpis(){
+  const base=itensDaFamilia();
+  const criticos=base.filter(it=>classifica(it)==='critico').length;
+  const estoqueTotalRS=base.reduce((a,it)=>a+it.estoqueRS,0);
+  const excessoTotalRS=base.reduce((a,it)=>a+excessoRS(it),0);
+  const itensComPrecoReferencia=base.filter(it=>temDadosPricing(it) && margemItem(it)!=null);
+  const estoqueComPrecoReferencia=itensComPrecoReferencia.reduce((a,it)=>a+it.estoqueRS,0);
+  const margemGeral=estoqueComPrecoReferencia>0
+    ? itensComPrecoReferencia.reduce((a,it)=>a+margemItem(it)*it.estoqueRS,0)/estoqueComPrecoReferencia
+    : 0;
+  return `<div class="kstrip">
+    <div class="kbox"><div class="kl">Estoque total</div><div class="kv num">${BRLk(estoqueTotalRS)}</div><div class="k-hint">Valor em estoque no escopo</div></div>
+    <div class="kbox"><div class="kl"><i style="background:var(--hi-mark)"></i>Excesso total</div><div class="kv num">${BRLk(excessoTotalRS)}</div><div class="k-hint">Acima da cobertura de referência</div></div>
+    <div class="kbox click" role="button" tabindex="0" onclick="setFiltroRisco('critico')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setFiltroRisco('critico')}"><div class="kl"><i style="background:var(--hi-mark)"></i>SKUs em risco crítico</div><div class="kv num">${criticos}</div><div class="k-hint">Clique para abrir a fila crítica</div></div>
+    <div class="kbox"><div class="kl">Margem ponderada</div><div class="kv num">${itensComPrecoReferencia.length?((margemGeral*100).toFixed(1)+'%'):'—'}</div><div class="k-hint">Itens com pricing válido na Base Barbaresco ou fallback SSAS</div></div>
+  </div>`;
+}
+/* Tabela principal de itens que exigem atenção */
+let filtros={busca:'',regional:'',risco:'',categoria:''};
+let ordem={campo:'risco',dir:-1};
+function limparFiltros(){filtros={busca:'',regional:'',risco:'',categoria:''};ordem={campo:'risco',dir:-1};render();}
+function valorOrdenacao(){if(ordem.campo==='stk'&&ordem.dir===-1)return 'estoqueMaior';if(ordem.campo==='stk'&&ordem.dir===1)return 'estoqueMenor';if(ordem.campo==='estoqueRS')return 'valorEstoque';if(ordem.campo==='excesso')return 'excesso';return 'prioridade';}
+function setFiltroRisco(tipo){ navigate('risco'); filtros.risco = (tipo==='risco'||tipo==='critico')?tipo:''; render(); }
+
+function itensFiltrados(){
+  let rows=itensDaFamilia().map(it=>({it,risco:classifica(it),sug:sugerir(it)}));
+  // na fila principal, saudáveis ficam fora (a não ser filtro "todos")
+  rows=rows.filter(r=>r.risco!=='normal' || filtros.risco==='todos' || !temDadosPricing(r.it));
+  if(filtros.busca){const q=filtros.busca.toLowerCase();rows=rows.filter(r=>(r.it.codigo+' '+r.it.nome).toLowerCase().includes(q));}
+  if(filtros.regional)rows=rows.filter(r=>r.it.regional===filtros.regional);
+  if(filtros.categoria)rows=rows.filter(r=>r.it.categoria===filtros.categoria);
+  if(filtros.risco&&filtros.risco!=='todos'){
+    if(filtros.risco==='risco')rows=rows.filter(r=>['critico','alto','moderado'].includes(r.risco));
+    else rows=rows.filter(r=>r.risco===filtros.risco);
+  }
+  const ordP={critico:6,alto:5,moderado:4,atencao:3,normal:2,semdados:1};
+  // score de prioridade: nível de risco domina; R$ em excesso desempata
+  // (permite "atacar primeiro" o maior capital parado dentro do mesmo risco)
+  const prioridade=r=>ordP[r.risco]*1e9 + excessoRS(r.it);
+  rows.sort((a,b)=>{
+    let x,y;
+    switch(ordem.campo){
+      case 'risco':x=prioridade(a);y=prioridade(b);break;
+      case 'score':x=a.sug.score||0;y=b.sug.score||0;break;
+      case 'stk':x=a.it.stk;y=b.it.stk;break;
+      case 'estoqueRS':x=a.it.estoqueRS;y=b.it.estoqueRS;break;
+      case 'vmd':x=a.it.vmd;y=b.it.vmd;break;
+      case 'cobertura':x=diasEstoque(a.it);y=diasEstoque(b.it);break;
+      case 'excesso':x=excessoRS(a.it);y=excessoRS(b.it);break;
+      case 'dif':x=a.sug.manter?0:Math.abs(a.it.preco-a.sug.novoPreco);y=b.sug.manter?0:Math.abs(b.it.preco-b.sug.novoPreco);break;
+      default:x=prioridade(a);y=prioridade(b);
+    }
+    return (x<y?-1:x>y?1:0)*ordem.dir;
+  });
+  return rows;
+}
+function tendIcon(t){
+  if(t>0.03) return '<span style="color:var(--ok)">▲ '+Math.round(t*100)+'%</span>';
+  if(t<-0.03) return '<span style="color:var(--hi)">▼ '+Math.abs(Math.round(t*100))+'%</span>';
+  return '<span style="color:var(--ink-4)">→ estável</span>';
+}
+/* Resumo de pricing na fila: preço piso de Cotia ou destino potencial de remanejo. */
+function acaoPreco(it,sug){
+  const rem=sug.remanejamento||avaliarRemanejamento(it);
+  if(rem.melhor&&rem.melhor.quantidade>0){
+    return {precoTxt:`<span style="color:var(--ok);font-weight:650">Remanejar → ${rem.melhor.loja}</span>`};
+  }
+  if(sug.precoMinimo){
+    return {precoTxt:`<span class="suggest-price">Piso ${BRL(sug.precoMinimo.precoCheio)}</span>`};
+  }
+  return {precoTxt:'<span style="color:var(--att);font-size:11.5px">Custo não validado</span>'};
+}
+
+function tabelaItens(){
+  const rows=itensFiltrados();
+  const arrow=c=>ordem.campo===c?(ordem.dir>0?'▲':'▼'):'';
+  const rankeando = ordem.campo==='risco' && ordem.dir===-1;
+  const body=rows.map(({it,risco,sug},i)=>{
+    const R=RISCO[risco];
+    const exc=excessoRS(it);
+    const pos = rankeando && ['critico','alto','moderado'].includes(risco) ? `<b class="rank-n">${i+1}</b> ` : '';
+    const ap=acaoPreco(it,sug);
+    return `<tr data-code="${it.codigo}" tabindex="0" aria-label="Abrir análise de ${it.nome}">
+      <td><span class="pill ${R.cls}">${pos}<i></i>${R.prio}</span></td>
+      <td class="code">${it.codigo}</td>
+      <td class="pname">${it.nome}<div style="font-size:10.5px;color:var(--ink-4)">${it.cat}</div></td>
+      <td class="r num">${it.stk}</td>
+      <td class="r num">${(()=>{const b=baseAnalise(it);return N1(b.vmd)+(b.fonte==='similares'?'<span style="color:var(--att)" title="estimado por semelhantes"> *</span>':'');})()}</td>
+      <td class="r num">${Math.round(diasEstoque(it))}d</td>
+      <td class="r num" style="color:${exc>0?'var(--hi)':'var(--ink-4)'};font-weight:${exc>0?'600':'400'}">${exc>0?BRLk(exc):'—'}</td>
+      <td class="r num" title="Fonte do custo/preço: ${fontePricingLabel(it)}">${margemItem(it)==null?'—':(margemItem(it)*100).toFixed(0)+'%'}</td>
+      <td class="c"><span class="pill ${R.cls}"><i></i>${R.emoji} ${R.lbl}</span></td>
+      <td class="r num">${ap.precoTxt}</td>
+      <td class="c"><span class="act-link">${R.acao}</span></td>
+    </tr>`;
+  }).join('');
+  return `<div class="twrap">
+    <div class="thead-info"><h2>Ranking de prioridade · Pricing</h2><span class="cnt">${rows.length} itens · custo, margem e possibilidade de remanejo</span></div>
+    <div style="overflow-x:auto"><table><thead><tr>
+      <th class="sort-h" data-s="risco">Prior. <span class="ar">${arrow('risco')}</span></th>
+      <th>Código</th><th>Produto</th>
+      <th class="r sort-h" data-s="stk">Estoque <span class="ar">${arrow('stk')}</span></th>
+      <th class="r sort-h" data-s="vmd">VMD <span class="ar">${arrow('vmd')}</span></th>
+      <th class="r sort-h" data-s="cobertura">Cobertura <span class="ar">${arrow('cobertura')}</span></th>
+      <th class="r sort-h" data-s="excesso">Excesso R$ <span class="ar">${arrow('excesso')}</span></th>
+      <th class="r">Margem</th>
+      <th class="c">Risco</th>
+      <th class="r">Alternativa de pricing</th>
+      <th class="c">Ação</th>
+    </tr></thead>
+    <tbody>${body||'<tr><td colspan="11" class="empty">Nenhum item nesse filtro.</td></tr>'}</tbody></table></div>
+  </div>`;
+}
+function filterBar(){
+  const esc=v=>String(v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const opt=(arr,sel)=>arr.map(o=>`<option value="${esc(o)}" ${o===sel?'selected':''}>${esc(o)}</option>`).join('');
+  const categorias=[...new Set(itensDaFamilia().map(it=>it.categoria).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  return `<div class="filter-panel">
+    <div class="fbar">
+      <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="fBusca" placeholder="Buscar código ou produto" value="${filtros.busca}"></div>
+      <select class="sel" id="fCategoria"><option value="">Todas as categorias</option>${opt(categorias,filtros.categoria)}</select>
+      <select class="sel" id="fRegional"><option value="">Regional / canal</option>${opt(REGIONAIS,filtros.regional)}</select>
+      <select class="sel" id="fRisco"><option value="">Risco</option>
+        <option value="critico" ${filtros.risco==='critico'?'selected':''}>🔴 Crítico</option>
+        <option value="alto" ${filtros.risco==='alto'?'selected':''}>🟠 Alto</option>
+        <option value="moderado" ${filtros.risco==='moderado'?'selected':''}>🟡 Moderado</option>
+        <option value="atencao" ${filtros.risco==='atencao'?'selected':''}>🟡 Atenção</option>
+        <option value="semdados" ${filtros.risco==='semdados'?'selected':''}>⚪ Sem histórico</option>
+        <option value="todos" ${filtros.risco==='todos'?'selected':''}>Todos (inclui saudáveis)</option>
+      </select>
+      <select class="sel sort-select" id="fOrdenacao" aria-label="Ordenar itens">
+        <option value="prioridade" ${valorOrdenacao()==='prioridade'?'selected':''}>Ordenar: prioridade</option>
+        <option value="estoqueMaior" ${valorOrdenacao()==='estoqueMaior'?'selected':''}>Maior quantidade em estoque</option>
+        <option value="estoqueMenor" ${valorOrdenacao()==='estoqueMenor'?'selected':''}>Menor quantidade em estoque</option>
+        <option value="valorEstoque" ${valorOrdenacao()==='valorEstoque'?'selected':''}>Maior valor em estoque</option>
+        <option value="excesso" ${valorOrdenacao()==='excesso'?'selected':''}>Maior excesso em R$</option>
+      </select>
+      <button class="tb-btn" onclick="limparFiltros()">Limpar filtros</button>
+    </div>
+  </div>`;
+}
+function bindFilters(){
+  const g=id=>document.getElementById(id);
+  if(g('fBusca'))g('fBusca').oninput=e=>{filtros.busca=e.target.value;refreshTable();};
+  ['fCategoria|categoria','fRegional|regional','fRisco|risco'].forEach(pair=>{
+    const [id,key]=pair.split('|');
+    if(g(id))g(id).onchange=e=>{filtros[key]=e.target.value;refreshTable();};
+  });
+  if(g('fOrdenacao'))g('fOrdenacao').onchange=e=>{
+    const map={prioridade:['risco',-1],estoqueMaior:['stk',-1],estoqueMenor:['stk',1],valorEstoque:['estoqueRS',-1],excesso:['excesso',-1]};
+    [ordem.campo,ordem.dir]=map[e.target.value]||map.prioridade;
+    refreshTable();
+  };
+}
+function refreshTable(){
+  const wrap=document.getElementById('tblWrap');
+  if(wrap){wrap.innerHTML=tabelaItens();bindTable();}
+}
+function bindTable(){
+  document.querySelectorAll('.sort-h').forEach(th=>th.onclick=()=>{
+    const c=th.dataset.s; if(ordem.campo===c)ordem.dir*=-1;else{ordem.campo=c;ordem.dir=-1;}
+    refreshTable();
+  });
+  document.querySelectorAll('tbody tr[data-code]').forEach(tr=>{
+    tr.onclick=()=>openDrawer(tr.dataset.code);
+    tr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDrawer(tr.dataset.code);}};
+  });
+  bindFilters();
+  const sortSel=document.getElementById('fOrdenacao');if(sortSel)sortSel.value=valorOrdenacao();
+}
+
+/* ============================================================
+   VISÃO GERAL — KPIs da NewParts + Acompanhamento (geral e por SKU)
+   ITENS EM RISCO — fila operacional de priorização (tabela)
+   ============================================================ */
+function viewGeral(){
+  return escopoResumo() + kpis() + viewAcompanhamentoBloco();
+}
+function viewRisco(){
+  return escopoResumo() + filterBar()+`<div id="tblWrap">${tabelaItens()}</div>`;
+}
+
+/* ============================================================
+   DRAWER — análise do SKU, comparação real entre lojas e pricing
+   ============================================================ */
+let drawerCode=null;
+function openDrawer(code){
+  const it=ITEMS.find(x=>x.codigo===code); if(!it)return;
+  drawerCode=code;
+  const risco=classifica(it), R=RISCO[risco], sug=sugerir(it);
+  const bAnalise=baseAnalise(it);
+  const rem=sug.remanejamento||avaliarRemanejamento(it);
+  const minimo=sug.precoMinimo;
+  const lojasRows=rem.lojas.map(l=>{
+    const hist=l.vendasMensais.length
+      ?`Histórico 12m (un.): ${l.vendasMensais.map((v,i)=>`${MESES_VENDAS_LOJAS[i]||i+1}: ${v}`).join(' · ')}${l.vendasMesAtual>0?` · ${LOJAS_MENIL_META.mes_vendas_atual||'mês atual'} (parcial): ${l.vendasMesAtual}`:''}`
+      :'Histórico de vendas não disponível';
+    const cobertura=l.coberturaDias==null?'—':Math.round(l.coberturaDias)+' d';
+    const acao=l.recomendada
+      ?`Transferir ${INT(l.quantidade)} un.`
+      :(l.vendas3m>0?'Monitorar':'Sem demanda');
+    return `<tr title="${hist}">
+    <td>${l.loja}</td>
+    <td class="r num">${INT(l.estoque)}</td>
+    <td class="r num">${l.vendas3m>0?INT(l.vendas3m):'—'}</td>
+    <td class="r num">${l.vendas12m>0?INT(l.vendas12m):'—'}</td>
+    <td class="r num">${l.vendasMesAtual>0?INT(l.vendasMesAtual):'—'}</td>
+    <td>${l.ultimaVenda||'—'}</td>
+    <td class="r num">${cobertura}</td>
+    <td class="r">${l.curva||'—'}</td>
+    <td class="r">${acao}</td>
+  </tr>`;
+  }).join('');
+  const lucroAtual=sug.lucroAtual;
+  const decideBtns = `
+    ${minimo?`<button class="dbtn ok" onclick="decidir('${code}','Aprovado')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Registrar preço mínimo para Cotia</button>
+      <button class="dbtn" onclick="editarPreco('${code}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Editar preço</button>`:''}
+    ${rem.melhor?`<button class="dbtn" onclick="registrarRemanejamento('${code}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h15l-3-3M20 17H5l3 3"/></svg>Registrar plano de remanejamento</button>`:''}
+    <button class="dbtn full" onclick="decidir('${code}','Monitoramento')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Manter e monitorar</button>`;
+
+  document.getElementById('drawer').innerHTML=`
+    <div class="dhead">
+      <div class="dt"><h3>${it.nome}</h3><div class="sub">${it.codigo} · ${it.cat}</div></div>
+      <span class="pill ${R.cls}" style="align-self:center"><i></i>Risco ${R.lbl}</span>
+      <button class="dclose" onclick="closeDrawer()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="drawer-tabs" role="tablist" aria-label="Seções da análise do item">
+      <button class="drawer-tab on" type="button" data-dtab="drawerAtual">Situação atual</button>
+      <button class="drawer-tab" type="button" data-dtab="drawerCapital">Capital em estoque</button>
+      <button class="drawer-tab" type="button" data-dtab="drawerLojas">Lojas Menil</button>
+      <button class="drawer-tab" type="button" data-dtab="drawerSugestao">Pricing</button>
+    </div>
+    <div class="dbody">
+      <div class="block"><div class="block-h">Produto</div><div class="kvs">
+        <div class="kv"><span class="k">Marca</span><span class="v">${it.marca}</span></div>
+        <div class="kv"><span class="k">Categoria</span><span class="v">${it.cat}</span></div>
+        <div class="kv"><span class="k">Loja base</span><span class="v">${it.loja}</span></div>
+      </div></div>
+
+      <div class="block" id="drawerAtual"><div class="block-h">Situação atual <span class="current-tag">POSIÇÃO D-1 · ${((typeof RAW_NEWPARTS!=='undefined'&&RAW_NEWPARTS.meta&&RAW_NEWPARTS.meta.data_posicao_estoque)||'DATA NÃO INFORMADA')}</span></div>
+        <div class="current-snapshot">
+          <div><span>Estoque atual</span><b>${INT(it.stk)} un</b></div>
+          <div><span>Cobertura</span><b>${Math.round(diasEstoque(it))} dias</b></div>
+          <div><span>VMD</span><b>${N1(bAnalise.vmd)} un/dia</b></div>
+          <div><span>Excesso</span><b style="color:${excessoRS(it)>0?'var(--hi)':'var(--ok)'}">${BRL(excessoRS(it))}</b></div>
+        </div><div class="kvs">
+        <div class="kv"><span class="k">Preço atual cheio</span><span class="v num">${precoOuAviso(it)}</span></div>
+        <div class="kv"><span class="k">Preço líquido atual</span><span class="v num">${precoLiquidoItem(it)==null?'Não localizado':BRL(precoLiquidoItem(it))}</span></div>
+        <div class="kv"><span class="k">Custo unitário</span><span class="v num">${it.custo==null?'—':BRL(it.custo)}</span></div>
+        <div class="kv"><span class="k">Margem atual</span><span class="v num">${margemOuAviso(it,1)}</span></div>
+        <div class="kv"><span class="k">Lucro unitário atual</span><span class="v num">${lucroAtual==null?'—':BRL(lucroAtual)}</span></div>
+        <div class="kv"><span class="k">Validação do preço</span><span class="v">${it.precoEncontradoPlanilha?'Base Barbaresco · CÓD '+it.codigoPlanilha:(it.precoEncontradoBanco?'Fallback SSAS · preço bruto e custo de estoque':(it.custoEncontradoBanco?'Fallback SSAS · custo localizado; preço bruto não encontrado':(it.fontePricing==='AGUARDANDO_FALLBACK_SSAS'?'Não localizado na Base Barbaresco · consulta SSAS pendente':'Não localizado na Base Barbaresco nem no SSAS')))}</span></div>
+        <div class="kv"><span class="k">Fonte do pricing</span><span class="v">${fontePricingLabel(it)} · ${it.precoFonte}</span></div>
+        <div class="kv"><span class="k">Origem do custo</span><span class="v">${it.custoFonte}</span></div>
+        <div class="kv"><span class="k">Base de análise</span><span class="v"><span class="base-tag base-${bAnalise.fonte}">${bAnalise.rotulo}</span></span></div>
+        <div class="kv"><span class="k">Vendas próprias (3m)</span><span class="v num">${it.vendas.join(' · ')} un</span></div>
+        <div class="kv"><span class="k">Meses de histórico</span><span class="v num">${it.histMeses} ${it.histMeses===1?'mês':'meses'}</span></div>
+        <div class="kv"><span class="k">Curva de Cotia</span><span class="v">${it.curvaReg||it.abc||'—'}</span></div>
+      </div></div>
+
+      <div class="block" id="drawerCapital"><div class="block-h">Capital em estoque</div>
+        <div class="risk-money">
+          <div class="rm-cell"><div class="rm-l">Estoque atual</div><div class="rm-v">${BRL(it.estoqueRS)}</div></div>
+          <div class="rm-cell"><div class="rm-l">Estoque de referência (${CFG.metaDias}d)</div><div class="rm-v" style="color:var(--ok)">${BRL(estoqueIdealRS(it))}</div></div>
+          <div class="rm-cell"><div class="rm-l">Excesso calculado</div><div class="rm-v" style="color:${excessoRS(it)>0?'var(--hi)':'var(--ink-3)'}">${excessoRS(it)>0?BRL(excessoRS(it)):'R$ 0,00'}</div></div>
+          <div class="rm-cell"><div class="rm-l">% acima da referência</div><div class="rm-v" style="color:${excessoRS(it)>0?'var(--hi)':'var(--ink-3)'}">${it.estoqueRS>0?Math.round(excessoRS(it)/it.estoqueRS*100):0}%</div></div>
+        </div>
+        ${excessoRS(it)>0?`<div class="rm-bar"><span style="width:${Math.min(100,Math.round(excessoRS(it)/it.estoqueRS*100))}%"></span></div>`:''}
+      </div>
+
+      <div class="block" id="drawerLojas"><div class="block-h">Comparação nas outras lojas próprias da Menil</div>
+        ${lojasRows?`<div style="overflow-x:auto"><table class="mtable"><thead><tr><th>Loja</th><th class="r">Estoque</th><th class="r">Vendas 3m</th><th class="r">Vendas 12m</th><th class="r">Mês atual</th><th>Última venda</th><th class="r">Cobertura</th><th class="r">Curva</th><th class="r">Ação</th></tr></thead><tbody>${lojasRows}</tbody></table></div>
+        <div class="k-hint">Vendas em unidades: 12 meses completos (MovimentoVendaJAN..DEZ) + mês atual parcial (MovimentoVendaMESATUAL). Passe o mouse na linha para ver o histórico mês a mês.</div>`
+        :`<div class="empty" style="padding:22px 12px"><div>Dados de outras lojas ainda não disponíveis para este SKU.<br>Execute o extrator atualizado para carregar estoque, vendas e curva das unidades Menil.</div></div>`}
+        <div class="motivo" style="margin-top:10px"><b>Análise de transferência e preço:</b> ${rem.mensagem}</div>
+        ${rem.recomendacao==='AJUSTE_PRECO'&&rem.ajustePreco?`<div class="motivo" style="margin-top:8px"><b>Ajuste de preço calculado:</b> atual ${BRL(rem.ajustePreco.precoAtual)} · sugerido ${BRL(rem.ajustePreco.precoSugerido)} · redução ${(rem.ajustePreco.reducaoPct*100).toFixed(1)}% · piso de margem ${rem.ajustePreco.piso==null?'—':BRL(rem.ajustePreco.piso)}</div>`:''}
+        ${rem.disponivelCotia>0?`<div class="k-hint">Saldo estimado transferível em Cotia, após reserva de ${rem.reservaCotia} un.: <b>${rem.disponivelCotia} un.</b></div>`:''}
+      </div>
+
+      <div class="block" id="drawerSugestao"><div class="block-h">Sugestão de pricing · Menil.Cotia</div>
+        ${minimo?`
+          <div class="price-cmp">
+            <div class="pc cur"><div class="l">Preço atual cheio</div><div class="v">${it.preco==null?'—':BRL(it.preco)}</div></div>
+            <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+            <div class="pc sug"><div class="l">Preço mínimo calculado</div><div class="v">${BRL(minimo.precoCheio)}</div></div>
+          </div>
+          <div class="mrow">
+            <div class="mc"><div class="l">Custo unitário</div><div class="v">${BRL(it.custo)}</div></div>
+            <div class="mc"><div class="l">Margem mínima</div><div class="v">${(CFG.margemMinima*100).toFixed(0)}%</div></div>
+            <div class="mc"><div class="l">Lucro unitário no piso</div><div class="v">${BRL(minimo.lucroUnitario)}</div></div>
+          </div>
+          <div class="motivo"><b>Critério:</b> preço cheio calculado para que, após o desconto líquido de 20%, a margem sobre o preço líquido seja de pelo menos ${(CFG.margemMinima*100).toFixed(0)}%. Margem calculada no piso: ${(minimo.margem*100).toFixed(1)}%.</div>`
+        :`<div class="motivo"><b>Preço mínimo não calculado.</b> O custo unitário está ausente ou inválido.</div>`}
+        <div class="motivo" style="margin-top:10px"><b>Análise de transferência e preço:</b> ${rem.mensagem}</div>
+      </div>
+    </div>
+    <div class="decide">${decideBtns}</div>`;
+
+  document.getElementById('drawer').classList.add('on');
+  document.getElementById('scrim').classList.add('on');
+  bindDrawerTabs();
+}
+function bindDrawerTabs(){
+  const drawer=document.getElementById('drawer');
+  drawer.querySelectorAll('[data-dtab]').forEach(btn=>btn.onclick=()=>{
+    const target=drawer.querySelector('#'+btn.dataset.dtab);
+    if(!target)return;
+    drawer.querySelectorAll('[data-dtab]').forEach(b=>b.classList.toggle('on',b===btn));
+    target.scrollIntoView({behavior:'smooth',block:'start'});
+  });
+}
+function closeDrawer(){document.getElementById('drawer').classList.remove('on');document.getElementById('scrim').classList.remove('on');drawerCode=null;}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDrawer();closeEdit();}});
+
+/* decisão a partir do drawer */
+function decidir(code,status){
+  const it=ITEMS.find(x=>x.codigo===code); if(!it)return;
+  const sug=sugerir(it);
+  const precoAprovado=status==='Aprovado'&&sug.precoMinimo?sug.precoMinimo.precoCheio:null;
+  const reg={
+    codigo:it.codigo,nome:it.nome,precoAnterior:it.preco,precoSugerido:sug.precoMinimo?sug.precoMinimo.precoCheio:it.preco,
+    margemAnterior:sug.margemAtual,margemFinal:precoAprovado!=null?sug.precoMinimo.margem:sug.margemAtual,
+    custoUnitario:it.custo,score:sug.score,
+    indicadores:sug.ind.filter(x=>x.w!=='ok').map(x=>x.t),
+    regras:[`Margem mínima ${(CFG.margemMinima*100).toFixed(0)}%`,'Preço líquido = preço cheio × 80%'],
+    motivo:sug.motivo
+  };
+  if(status==='Aprovado'&&precoAprovado==null){toast('Não foi possível calcular o preço mínimo: valide o custo do item.','rej');return;}
+  registrar(reg,precoAprovado,status);
+  approvalQueue=approvalQueue.filter(x=>x.codigo!==code);persist();
+  closeDrawer();render();
+  toast(status==='Aprovado'?'Preço mínimo registrado no acompanhamento e disponível para exportação.':'Item marcado para monitoramento.','ok');
+}
+function registrarRemanejamento(code){
+  const it=ITEMS.find(x=>x.codigo===code);if(!it)return;
+  const rem=avaliarRemanejamento(it);
+  const destino=rem.melhor;
+  if(!destino){toast('Não há destino com demanda e saldo recomendado para remanejo.','rej');return;}
+  decisionLog.unshift({
+    codigo:it.codigo,nome:it.nome,cat:it.cat,marca:it.marca,bandeira:it.bandeira,
+    tipoAcao:'Remanejamento',lojaDestino:destino.loja,quantidadeRemanejamento:destino.quantidade,
+    precoAnterior:it.preco,precoSugerido:null,precoAprovado:null,
+    custoUnitario:it.custo,margemAnterior:margemItem(it),margemFinal:margemItem(it),
+    score:destino.score,indicadores:['Venda observada em outra loja','Curva '+destino.curva,'Giro '+N1(destino.giro)],
+    motivo:rem.mensagem,usuario:USUARIO,data:new Date().toISOString(),
+    status:'Plano de remanejamento',resultado:'Em monitoramento',
+    vmdAntes:it.vmd,vmdDepois:it.vmd,varVmd:0,
+    cobAntes:Math.round(diasEstoque(it)),cobDepois:Math.round(diasEstoque(it)),
+    estAntes:it.stk,estDepois:it.stk,estoqueEvitadoRS:0
+  });
+  persist();closeDrawer();render();
+  toast(`Plano de remanejamento salvo: ${destino.quantidade} un. para ${destino.loja}. Nenhuma movimentação foi feita no ERP.`,'ok');
+}
+/* editar preço com recálculo e validação */
+let editCode=null;
+function editarPreco(code){
+  const it=ITEMS.find(x=>x.codigo===code); if(!it)return;
+  const sug=sugerir(it);
+  if(!sug.precoMinimo){toast('Não foi possível calcular o preço: custo ou margem indisponível.','rej');return;}
+  editCode=code;
+  document.getElementById('mDesc').innerHTML=`${it.nome} · preço cheio mínimo calculado para margem de ${(CFG.margemMinima*100).toFixed(0)}%. Informe o preço cheio desejado.`;
+  const inp=document.getElementById('mInput'); inp.value=sug.precoMinimo.precoCheio.toFixed(2);
+  document.getElementById('mWarn').textContent='';
+  document.getElementById('mscrim').classList.add('on');
+  setTimeout(()=>inp.focus(),50);
+  inp.oninput=()=>validarEdit(it);
+  document.getElementById('mSave').onclick=()=>salvarEdit(it);
+  validarEdit(it);
+}
+function validarEdit(it){
+  const p=parseFloat(document.getElementById('mInput').value);
+  const w=document.getElementById('mWarn');
+  if(!(Number(it.custo)>0)){w.textContent='Custo unitário indisponível para calcular a margem.';return false;}
+  if(!Number.isFinite(p)||p<=0){w.textContent='Informe um preço cheio válido.';return false;}
+  const m=margemDe(p,it.custo);
+  if(m<CFG.margemMinima){w.textContent=`⚠ Margem líquida ${(m*100).toFixed(1)}% abaixo do mínimo de ${(CFG.margemMinima*100).toFixed(0)}%.`;return false;}
+  w.style.color='var(--ink-3)';
+  w.textContent=`Preço líquido ${BRL(precoLiquido(p))} · lucro unitário ${BRL(precoLiquido(p)-it.custo)} · margem ${(m*100).toFixed(1)}% · ok`;
+  return true;
+}
+function salvarEdit(it){
+  if(!validarEdit(it)){document.getElementById('mWarn').style.color='var(--hi)';return;}
+  const p=+parseFloat(document.getElementById('mInput').value).toFixed(2);
+  const sug=sugerir(it);
+  const reg={codigo:it.codigo,nome:it.nome,precoAnterior:it.preco,precoSugerido:sug.precoMinimo?sug.precoMinimo.precoCheio:null,
+    custoUnitario:it.custo,margemAnterior:margemItem(it),margemFinal:margemDe(p,it.custo),score:sug.score,
+    indicadores:sug.ind.filter(x=>x.w!=='ok').map(x=>x.t),
+    regras:['Margem mínima configurada',`Margem mínima ${(CFG.margemMinima*100).toFixed(0)}%`],
+    motivo:'Preço cheio definido manualmente respeitando a margem mínima.'};
+  registrar(reg,p,'Editado');
+  it.preco=p;
+  approvalQueue=approvalQueue.filter(x=>x.codigo!==it.codigo); persist();
+  limparCacheMotor();
+  closeEdit(); closeDrawer(); render();
+  toast('Preço registrado — estoque não foi alterado','ok');
+}
+function closeEdit(){document.getElementById('mscrim').classList.remove('on');editCode=null;}
+document.getElementById('mscrim').onclick=e=>{if(e.target.id==='mscrim')closeEdit();};
+
+/* ============================================================
+   APROVAÇÃO — itens já aprovados, prontos para exportar
+   ============================================================ */
+function viewAprovacao(){
+  const aprovados=decisionLog.filter(d=>(d.status==='Aprovado'||d.status==='Editado')&&d.precoAprovado!=null&&(!familiaFoco||d.cat===familiaFoco));
+  const rows=aprovados.map(d=>{
+    const varp=d.precoAprovado/d.precoAnterior-1;
+    return `<tr data-code="${d.codigo}">
+      <td class="code">${d.codigo}</td>
+      <td class="pname">${d.nome}</td>
+      <td class="r num">${BRL(d.precoAnterior)}</td>
+      <td class="r num suggest-price">${BRL(d.precoAprovado)}</td>
+      <td class="r num" style="color:var(--mod)">${PCT(varp)}</td>
+      <td class="r num">${(d.margemFinal*100).toFixed(1)}%</td>
+    </tr>`;
+  }).join('');
+  return `<div class="twrap">
+    <div class="thead-info"><h2>Itens aprovados</h2><span class="cnt">${aprovados.length} prontos para exportar</span></div>
+    ${aprovados.length?`<table><thead><tr>
+      <th>Código</th><th>Produto</th><th class="r">Preço anterior</th><th class="r">Preço aprovado</th>
+      <th class="r">Variação</th><th class="r">Margem final</th>
+    </tr></thead><tbody>${rows}</tbody></table>`
+    :`<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><div>Nenhum item aprovado ainda. Aprove sugestões pelo detalhe do item (aba Itens em risco).</div></div>`}
+  </div>`;
+}
+
+/* ============================================================
+   REGRAS DO MOTOR (editáveis)
+   ============================================================ */
+function viewRegras(){
+  const rowN=(id,l,v,suf,hint)=>`<div class="rrow"><div class="ri"><b>${l}</b><span>${hint}</span></div>
+    <div class="rin"><input type="number" id="${id}" value="${v}" step="any"><span class="suf">${suf}</span></div></div>`;
+  return `<div class="rules-grid">
+    <div class="rcard"><div class="block-h">Pricing por margem mínima</div>
+      ${rowN('rMargMin','Margem mínima',(CFG.margemMinima*100).toFixed(0),'%','Piso de margem líquida exigido para calcular o preço cheio em Cotia')}
+      <div class="principle" style="margin-top:12px"><b>Fórmula do preço cheio mínimo:</b><br>Preço cheio = Custo unitário ÷ (1 − margem mínima) ÷ ${LIQUIDO.toFixed(2)}<br><span>O fator ${LIQUIDO.toFixed(2)} considera o desconto comercial padrão aplicado para chegar ao preço líquido.</span></div>
+    </div>
+    <div class="rcard"><div class="block-h">Estoque e giro (modelo BI · mês 30d)</div>
+      ${rowN('rMetaDias','Meta de estoque',CFG.metaDias,'dias','Referência interna para cálculo de excesso de estoque')}
+      ${rowN('rDdeAtencao','DDE de risco alto',CFG.ddeAtencao,'dias','Dias de estoque acima disto = risco alto')}
+      ${rowN('rGiroBaixo','Giro baixo',CFG.giroBaixo,'×/mês','Abaixo disto o giro é considerado baixo')}
+      ${rowN('rGiroAlto','Giro alto',CFG.giroAlto,'×/mês','Acima disto o giro é considerado saudável')}
+      ${rowN('rEstoqueBaixo','Reserva mínima em Cotia para remanejo',CFG.estoqueBaixoUn,'un','Quantidade que deve permanecer em Cotia; somente o excedente pode ser considerado para transferência')}
+      <div class="rrow"><div class="ri"><b>Modo do motor</b><span>Conservador prioriza segurança</span></div>
+        <div class="rin"><select class="sel" id="rModo"><option value="conservador" ${CFG.modo==='conservador'?'selected':''}>Conservador</option><option value="moderado" ${CFG.modo==='moderado'?'selected':''}>Moderado</option></select></div></div>
+    </div>
+    <div class="rcard"><div class="block-h">Confiança dos dados de giro</div>
+      ${rowN('rVmdMin','VMD mínimo',CFG.vmdMin,'un/dia','Abaixo deste VMD a indicação de remanejo exige análise manual')}
+      ${rowN('rMinVendas','Vendas mínimas no histórico',CFG.minVendas,'un','Quantidade mínima acumulada para confiar no histórico próprio')}
+      ${rowN('rMesesMinimos','Meses mínimos de histórico',CFG.mesesMinimos,'meses','Mínimo de meses para usar o histórico próprio como base')}
+      ${rowN('rAceleracao','Limite de aceleração da demanda',(CFG.aceleracaoForte*100).toFixed(1),'%','Acima deste crescimento, a recomendação automática de remanejo exige revisão')}
+    </div>
+  </div>
+  <div class="principle"><b>Regra de pricing:</b> o preço mínimo é calculado a partir do custo unitário e da margem mínima configurada, considerando o fator de preço líquido. <b>Regra de remanejo:</b> comparar estoque, giro e curva das demais lojas próprias Menil; a transferência só é sugerida quando houver demanda na loja de destino e quantidade transferível em Cotia, preservando a reserva mínima. Nenhuma movimentação é executada pelo dashboard.</div>
+  <div style="margin-top:16px;display:flex;gap:9px">
+    <button class="tb-btn primary" onclick="salvarRegras()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Salvar regras</button>
+    <button class="tb-btn" onclick="restaurarRegras()">Restaurar padrão</button>
+  </div>`;
+}
+function salvarRegras(){
+  const g=id=>parseFloat(document.getElementById(id).value);
+  const mm=g('rMargMin')/100;
+  if(!Number.isFinite(mm)||mm<0||mm>0.9){toast('Margem mínima inválida','rej');return;}
+
+  const rawEstoqueBaixo=document.getElementById('rEstoqueBaixo').value.trim();
+  const rawVmdMin=document.getElementById('rVmdMin').value.trim();
+  const rawMinVendas=document.getElementById('rMinVendas').value.trim();
+  const rawMesesMinimos=document.getElementById('rMesesMinimos').value.trim();
+  const rawAceleracao=document.getElementById('rAceleracao').value.trim();
+  const estoqueBaixo=Number(rawEstoqueBaixo), vmdMin=Number(rawVmdMin);
+  const minVendas=Number(rawMinVendas), mesesMinimos=Number(rawMesesMinimos), aceleracao=Number(rawAceleracao);
+  if(rawEstoqueBaixo===''||!Number.isFinite(estoqueBaixo)||estoqueBaixo<0||!Number.isInteger(estoqueBaixo)||
+     rawVmdMin===''||!Number.isFinite(vmdMin)||vmdMin<0||
+     rawMinVendas===''||!Number.isFinite(minVendas)||minVendas<0||!Number.isInteger(minVendas)||
+     rawMesesMinimos===''||!Number.isFinite(mesesMinimos)||mesesMinimos<0||!Number.isInteger(mesesMinimos)||
+     rawAceleracao===''||!Number.isFinite(aceleracao)||aceleracao<0||aceleracao>100){
+    toast('Parâmetros inválidos. Revise reserva, VMD, vendas, meses e aceleração.','rej'); return;
+  }
+
+  CFG.margemMinima=mm;
+  CFG.metaDias=parseInt(document.getElementById('rMetaDias').value)||CFG.metaDias;
+  CFG.ddeAtencao=parseInt(document.getElementById('rDdeAtencao').value)||CFG.ddeAtencao;
+  CFG.giroBaixo=g('rGiroBaixo')||CFG.giroBaixo;
+  CFG.giroAlto=g('rGiroAlto')||CFG.giroAlto;
+  CFG.estoqueBaixoUn=estoqueBaixo; CFG.vmdMin=vmdMin;
+  CFG.minVendas=minVendas; CFG.mesesMinimos=mesesMinimos;
+  CFG.aceleracaoForte=aceleracao/100;
+  CFG.modo=document.getElementById('rModo').value;
+  limparCacheMotor(); cfgSave(); toast('Margem mínima e parâmetros de remanejo salvos','ok'); render();
+}
+function restaurarRegras(){ cfgReset(); limparCacheMotor(); toast('Regras restauradas'); render(); }
+
+/* ============================================================
+   HISTÓRICO DE DECISÕES
+   ============================================================ */
+/* ============================================================
+   EXPORTAR — aprovados/editados viram .xlsx (código A, preço BD líquido)
+   ============================================================ */
+/* ============================================================
+   ABA ACOMPANHAMENTO — resumo de ações e indicadores por SKU
+   ============================================================ */
+let fAcomp={busca:'',tipo:'',resultado:'',categoria:'',status:''};
+function acoes(){ return decisionLog.filter(d=>d.tipoAcao && (!familiaFoco||d.cat===familiaFoco)); }
+
+function lucroUnitarioAcompanhamento(d){
+  const preco=d.precoAprovado!=null?d.precoAprovado:d.precoAnterior;
+  if(!(Number(preco)>0))return null;
+  const custo=Number(d.custoUnitario);
+  if(Number.isFinite(custo)&&custo>0)return +(precoLiquido(preco)-custo).toFixed(2);
+  const margem=d.margemFinal!=null?Number(d.margemFinal):Number(d.margemAnterior);
+  return Number.isFinite(margem)?+(precoLiquido(preco)*margem).toFixed(2):null;
+}
+function receitaEstimadaAposAcao(d){
+  const preco=d.precoAprovado!=null?d.precoAprovado:d.precoAnterior;
+  const vmd=Number(d.vmdDepois!=null?d.vmdDepois:d.vmdAntes)||0;
+  return Number(preco)>0?Math.max(0,vmd)*DIAS_MES*precoLiquido(preco):0;
+}
+function acompMetrics(){
+  const a=acoes();
+  const itensTrabalhados=new Set(a.map(d=>d.codigo)).size;
+  const monit=new Set(a.filter(d=>d.resultado==='Em monitoramento').map(d=>d.codigo)).size;
+  const aprovadas=a.filter(d=>d.status==='Aprovado'||d.status==='Editado');
+  const receitaApos=aprovadas.reduce((s,d)=>s+receitaEstimadaAposAcao(d),0);
+  return {total:a.length,itensTrabalhados,monit,aprovadas:aprovadas.length,receitaApos};
+}
+function setFiltroAcomp(tipo){
+  fAcomp={...fAcomp,busca:'',tipo:'',categoria:'',status:'',resultado:tipo==='monitoramento'?'Em monitoramento':''};
+  render();
+}
+function filtrarAcompAprovadas(){
+  fAcomp={...fAcomp,busca:'',tipo:'',categoria:'',resultado:'',status:'aprovadas'};
+  render();
+}
+function limparAcomp(){
+  fAcomp={busca:'',tipo:'',resultado:'',categoria:'',status:''};
+  render();
+}
+function acompFiltrado(){
+  let a=acoes();
+  if(fAcomp.busca){const q=fAcomp.busca.toLowerCase();a=a.filter(d=>(d.codigo+' '+d.nome).toLowerCase().includes(q));}
+  if(fAcomp.tipo)a=a.filter(d=>d.tipoAcao===fAcomp.tipo||(fAcomp.tipo==='Preço'&&d.tipoAcao==='Redução'));
+  if(fAcomp.resultado)a=a.filter(d=>d.resultado===fAcomp.resultado);
+  if(fAcomp.categoria)a=a.filter(d=>d.cat===fAcomp.categoria);
+  if(fAcomp.status==='aprovadas')a=a.filter(d=>d.status==='Aprovado'||d.status==='Editado');
+  const ordR={'Não efetiva':3,'Em monitoramento':2,'Efetiva':1};
+  a.sort((x,y)=>(ordR[y.resultado]||0)-(ordR[x.resultado]||0));
+  return a;
+}
+function rotuloTipoAcao(tipo){
+  if(tipo==='Redução')return 'Preço';
+  if(tipo==='Inibição')return 'Monitoramento';
+  return tipo||'—';
+}
+function resPill(r){
+  if(r==='Efetiva') return '<span class="pill p-ok"><i></i>🟢 Efetiva</span>';
+  if(r==='Não efetiva') return '<span class="pill p-hi"><i></i>🔴 Não efetiva</span>';
+  if(r==='Em monitoramento') return '<span class="pill p-att"><i></i>🟡 Monitorando</span>';
+  return '<span class="dash">—</span>';
+}
+function viewAcompanhamentoBloco(){
+  const m=acompMetrics();
+  const rows=acompFiltrado();
+  const dt=d=>new Date(d.data).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+  const body=rows.map(d=>`
+    <tr data-acomp="${decisionLog.indexOf(d)}">
+      <td class="code">${d.codigo}</td>
+      <td><span class="pill ${rotuloTipoAcao(d.tipoAcao)==='Preço'?'p-mod':(d.tipoAcao==='Remanejamento'?'p-ok':'p-att')}" style="font-size:10.5px"><i></i>${rotuloTipoAcao(d.tipoAcao)}</span></td>
+      <td style="color:var(--ink-3)">${dt(d)}</td>
+      <td class="r num">${lucroUnitarioAcompanhamento(d)==null?'—':BRL(lucroUnitarioAcompanhamento(d))}</td>
+      <td class="r num">${d.estAntes==null?'—':INT(d.estAntes)}</td>
+      <td class="r num">${d.estDepois==null?'—':INT(d.estDepois)}</td>
+      <td class="c">${resPill(d.resultado)}</td>
+    </tr>`).join('');
+  const cats=[...new Set(acoes().map(d=>d.cat).filter(Boolean))].sort();
+  const optCat=cats.map(c=>`<option value="${c}" ${c===fAcomp.categoria?'selected':''}>${c}</option>`).join('');
+  return `
+    <div class="thead-info" style="margin-top:22px"><h2>Acompanhamento geral</h2><span class="cnt">Resumo das ações da família selecionada · clique nos indicadores para filtrar</span></div>
+    <div class="kstrip kstrip-acomp">
+      <div class="kbox click" role="button" tabindex="0" onclick="limparAcomp()"><div class="kl">Itens trabalhados</div><div class="kv num">${m.itensTrabalhados}</div><div class="k-hint">SKUs únicos com ação registrada · ver todos</div></div>
+      <div class="kbox click" role="button" tabindex="0" onclick="setFiltroAcomp('monitoramento')"><div class="kl">Em monitoramento</div><div class="kv num">${m.monit}</div><div class="k-hint">Clique para ver os itens monitorados</div></div>
+      <div class="kbox click" role="button" tabindex="0" onclick="filtrarAcompAprovadas()"><div class="kl">Ações aprovadas</div><div class="kv num">${m.aprovadas}</div><div class="k-hint">Preços mínimos aprovados ou editados</div></div>
+      <div class="kbox"><div class="kl">Receita após ação</div><div class="kv num">${BRLk(m.receitaApos)}</div><div class="k-hint">Estimativa de 30 dias com base no VMD registrado; não é faturamento realizado</div></div>
+    </div>
+
+    <div class="thead-info" style="margin-top:22px"><h2>Acompanhamento por SKU</h2><span class="cnt">${rows.length} registros · clique em um item para abrir os indicadores detalhados</span></div>
+    <div class="fbar">
+      <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="fAcBusca" placeholder="Buscar SKU ou produto" value="${fAcomp.busca}"></div>
+      <select class="sel" id="fAcTipo"><option value="">Tipo de ação</option>
+        <option value="Preço" ${fAcomp.tipo==='Preço'?'selected':''}>Preço</option>
+        <option value="Remanejamento" ${fAcomp.tipo==='Remanejamento'?'selected':''}>Remanejamento</option>
+        <option value="Monitoramento" ${fAcomp.tipo==='Monitoramento'?'selected':''}>Monitoramento</option></select>
+      <select class="sel" id="fAcRes"><option value="">Resultado</option>
+        <option value="Efetiva" ${fAcomp.resultado==='Efetiva'?'selected':''}>🟢 Efetiva</option>
+        <option value="Em monitoramento" ${fAcomp.resultado==='Em monitoramento'?'selected':''}>🟡 Monitorando</option>
+        <option value="Não efetiva" ${fAcomp.resultado==='Não efetiva'?'selected':''}>🔴 Não efetiva</option></select>
+      <select class="sel" id="fAcCat"><option value="">Categoria</option>${optCat}</select>
+      <select class="sel" id="fAcStatus"><option value="">Status da ação</option>
+        <option value="aprovadas" ${fAcomp.status==='aprovadas'?'selected':''}>Aprovadas / editadas</option></select>
+      ${(fAcomp.busca||fAcomp.tipo||fAcomp.resultado||fAcomp.categoria||fAcomp.status)?'<button class="tb-btn" onclick="limparAcomp()">Limpar</button>':''}
+    </div>
+
+    <div class="twrap">
+      ${rows.length?`<div style="overflow-x:auto"><table><thead><tr>
+        <th>SKU</th><th>Ação</th><th>Data</th>
+        <th class="r">Lucro do item / un.</th>
+        <th class="r">Estoque antes</th><th class="r">Estoque após registro</th>
+        <th class="c">Resultado</th>
+      </tr></thead><tbody>${body}</tbody></table></div>`
+      :`<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        <div>Nenhuma ação encontrada com os filtros selecionados.<br>Abra um SKU na fila para calcular o preço mínimo ou avaliar um remanejamento.</div></div>`}
+    </div>`;
+}
+function bindAcomp(){
+  const g=id=>document.getElementById(id);
+  if(g('fAcBusca'))g('fAcBusca').oninput=e=>{fAcomp.busca=e.target.value;render();};
+  [['fAcTipo','tipo'],['fAcRes','resultado'],['fAcCat','categoria'],['fAcStatus','status']].forEach(([id,key])=>{
+    if(g(id))g(id).onchange=e=>{fAcomp[key]=e.target.value;render();};
+  });
+  document.querySelectorAll('tr[data-acomp]').forEach(tr=>tr.onclick=()=>abrirAcomp(+tr.dataset.acomp));
+}
+function abrirAcomp(idx){
+  const d=decisionLog[idx]; if(!d)return;
+  const lucro=lucroUnitarioAcompanhamento(d);
+  const remanejo=d.tipoAcao==='Remanejamento';
+  document.getElementById('drawer').innerHTML=`
+    <div class="dhead"><div class="dt"><h3>${d.nome}</h3><div class="sub">${d.codigo} · ${rotuloTipoAcao(d.tipoAcao)} · ${new Date(d.data).toLocaleDateString('pt-BR')}</div></div>
+      ${resPill(d.resultado)}
+      <button class="dclose" onclick="closeDrawer()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div class="dbody">
+      <div class="block"><div class="block-h">Indicadores do acompanhamento</div>
+        <div class="ba-grid">
+          <div class="ba-col"><div class="ba-l">VMD antes → depois</div><div class="ba-v">${N1(Number(d.vmdAntes)||0)} → <b>${N1(Number(d.vmdDepois)||0)}</b></div></div>
+          <div class="ba-col"><div class="ba-l">Variação do VMD</div><div class="ba-v"><b>${PCT(Number(d.varVmd)||0)}</b></div></div>
+          <div class="ba-col"><div class="ba-l">Cobertura antes → depois</div><div class="ba-v">${INT(Number(d.cobAntes)||0)}d → <b>${INT(Number(d.cobDepois)||0)}d</b></div></div>
+          <div class="ba-col"><div class="ba-l">Estoque antes → registro</div><div class="ba-v">${INT(Number(d.estAntes)||0)} → <b>${INT(Number(d.estDepois)||0)}</b></div></div>
+          <div class="ba-col"><div class="ba-l">Lucro do item / un.</div><div class="ba-v">${lucro==null?'—':BRL(lucro)}</div></div>
+        </div>
+        <div class="k-hint" style="margin-top:10px">VMD, variação do VMD e cobertura permanecem disponíveis neste detalhe. Os valores posteriores são estimativas registradas para acompanhamento, não uma atualização automática do BI.</div>
+        ${remanejo?`<div class="motivo"><b>Plano de remanejamento:</b> ${d.quantidadeRemanejamento||0} un. para ${d.lojaDestino||'loja não informada'}. Nenhuma movimentação foi executada no ERP.</div>`:''}
+      </div>
+    </div>`;
+  document.getElementById('drawer').classList.add('on');
+  document.getElementById('scrim').classList.add('on');
+}
+function exportarInput(){
+  const aprovados=decisionLog.filter(d=>(d.status==='Aprovado'||d.status==='Editado')&&d.precoAprovado!=null&&(!familiaFoco||d.cat===familiaFoco));
+  if(!aprovados.length){toast('Nenhum preço aprovado para exportar','rej');return;}
+  if(typeof XLSX==='undefined'){toast('Biblioteca de Excel não carregou','rej');return;}
+  const ws={};
+  aprovados.forEach((d,i)=>{const ln=i+1;ws['A'+ln]={t:'s',v:d.codigo};ws['BD'+ln]={t:'n',v:precoLiquido(d.precoAprovado)};});
+  ws['!ref']='A1:BD'+aprovados.length;
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Input');
+  XLSX.writeFile(wb,'input_pricing_'+new Date().toISOString().slice(0,10)+'.xlsx');
+  toast(`Exportado · ${aprovados.length} itens (col. A + BD líquido)`,'ok');
+}
+
+/* ============================================================
+   INIT
+   ============================================================ */
+const _origRender=render;
+render=function(){ _origRender(); if(viewAtual==='geral')bindAcomp(); };
+cfgLoad(); loadState();
+configurarSeletorFamilia();
+render();
+
+</script>
+</body>
+</html>

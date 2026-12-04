@@ -1,0 +1,28 @@
+ALTERACOES VISUAIS - MANUAL DE COMUNICACAO FORTBRAS
+
+Arquivo atualizado:
+- Dashboard_Giro_NewParts_Operacional_Novo.html
+
+Paleta aplicada a partir das amostras visuais do manual:
+- Verde:       #008237
+- Verde-lima:  #95C11F
+- Roxo:        #312783
+- Azul:        #0075BE
+- Laranja:     #F39200
+- Amarelo:     #FFDD00
+- Cinza:       #575756
+
+Ajustes realizados:
+- Verde Fortbras como cor principal de navegação e ações.
+- Roxo e azul em elementos de identidade e destaque.
+- Laranja, verde-lima e amarelo nos estados operacionais.
+- Fundos claros e tons escuros de texto para preservar o contraste.
+- Tipografia Exo 2, com Open Sans como alternativa, conforme o manual.
+- Logo e favicon atualizados para a paleta da marca.
+- Mantida a lógica JavaScript, regras, cálculos, consultas e estrutura dos indicadores.
+
+Observação:
+A fonte Exo 2 é carregada pelo Google Fonts. Caso não haja acesso externo, o navegador
+utilizará Open Sans ou a fonte de sistema disponível.
+
+Ajuste adicional da tela “Regras do motor”: campos numéricos com fundo branco, texto escuro, borda suave e destaque verde ao receber foco, evitando o fundo cinza-escuro que dificultava a edição. Nenhuma regra de cálculo ou comportamento do motor foi alterada.

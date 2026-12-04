@@ -1,0 +1,24 @@
+RELATÓRIO DE COMPARAÇÃO — PRICING NEWPARTS / MENIL.COTIA
+==========================================================
+
+Fonte principal: Base Barbaresco.xlsx (anexada pelo usuário em 25/11/2026).
+Chave: SKU do extrator contra CÓD da Base Barbaresco.
+
+RESULTADO DO CRUZAMENTO DA BASE ATUAL COM O CONJUNTO DE 1.126 SKUs DO DASHBOARD
+- Códigos únicos na Base Barbaresco: 4.029.
+- SKUs do dashboard com correspondência única e válida na planilha: 901.
+- SKUs sem correspondência válida na planilha: 225.
+- Os 225 SKUs estão marcados como AGUARDANDO_FALLBACK_SSAS no arquivo de dados desta entrega.
+
+REGRA DE FONTE
+1. Correspondência única e válida: usar CUSTO, PREVE4, DESCONTO VENDA, PV REAL, LB e %MG da Base Barbaresco.
+2. Código ausente, duplicado ou com custo/preço obrigatório inválido: consultar SSAS somente para o ID Fortbras do SKU.
+3. Fallback SSAS: buscar VL_PRECO_BRUTO e calcular custo unitário com Vlr_Estoque / EstoqueQuantItem.
+4. Se o SSAS retornar preços diferentes para o mesmo ID, não escolher nenhum automaticamente; deixar o item sem preço confiável e registrar na auditoria.
+
+ARQUIVOS
+- auditoria_precos_cotia.csv: origem aplicada e campos de Pricing por SKU. Os itens ainda não consultados no SSAS aparecem como aguardando fallback.
+- itens_sem_correspondencia_newparts.csv: 225 SKUs que precisam da segunda etapa SSAS.
+
+OBSERVAÇÃO DE EXECUÇÃO
+O arquivo dados_newparts.js desta entrega mantém a posição operacional que já estava no pacote (estoque D-1 de 23/11/2026, extração gerada em 24/11/2026). A Base Barbaresco foi aplicada ao pricing dos SKUs encontrados. A consulta SSAS para os 225 pendentes ainda precisa ocorrer no computador corporativo com acesso ao cubo, executando script_extrator_newparts_v3.py.

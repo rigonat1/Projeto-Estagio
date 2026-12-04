@@ -1,0 +1,35 @@
+RELATÓRIO DE TESTES — PRICING NEWPARTS / BASE BARBARESCO + FALLBACK SSAS
+=======================================================================
+Data: 25/11/2026
+
+RESULTADOS
+- Suíte automatizada: 25 testes aprovados.
+- Compilação Python do extrator: aprovada.
+- Extração dos blocos JavaScript do HTML e verificação com node --check: aprovada.
+- Verificação de dados_newparts.js com node --check: aprovada.
+- Base Barbaresco.xlsx: 4.029 códigos únicos válidos lidos.
+- Cruzamento do snapshot existente: 901 correspondências; 225 SKUs aguardando fallback SSAS.
+
+CASOS COBERTOS PELOS TESTES
+- Leitura de XLSX por cabeçalho (não por letra fixa).
+- Prioridade da Base Barbaresco sobre valores de banco.
+- Preservação de custo, preço cheio, desconto, preço líquido, lucro e margem.
+- Código duplicado ou linha inválida encaminhado para fallback.
+- Código ausente encaminhado para fallback.
+- Zero à esquerda preservado na correspondência textual.
+- Consulta SSAS filtrada apenas pelos IDs pendentes.
+- Nenhuma consulta SSAS quando não existe SKU pendente.
+- Preços divergentes retornados pelo mesmo ID não são escolhidos arbitrariamente.
+- Ausência de dados nas duas fontes sinalizada como sem fonte suficiente.
+
+NÃO VALIDADO NESTE AMBIENTE
+- Conectividade real ao SSAS/ADOMD.NET e execução do DAX na rede corporativa.
+- Atualização de estoque e vendas para um novo snapshot D-1.
+- Navegação visual interativa em navegador corporativo.
+
+PRÓXIMA VALIDAÇÃO NO AMBIENTE CORPORATIVO
+1. Confirmar Base Barbaresco.xlsx na pasta do script.
+2. Executar python .\script_extrator_newparts_v3.py.
+3. Conferir no log: quantidade de SKUs enviados ao fallback SSAS.
+4. Abrir auditoria_precos_cotia.csv e validar os 225 códigos que não estavam na planilha.
+5. Confirmar que os itens aparecem como Base Barbaresco, Fallback SSAS ou Sem fonte suficiente no HTML.

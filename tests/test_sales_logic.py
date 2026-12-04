@@ -14,6 +14,8 @@ class TestVendasSnapshot(unittest.TestCase):
         self.original_query = script.query_ssas
         self.original_marca = script.MARCA
         self.original_loja = script.LOJA
+        self.original_fonte_vendas = script._FONTE_VENDAS_ATIVA
+        script._FONTE_VENDAS_ATIVA = None
         script.MARCA = "Newparts"
         script.LOJA = "Menil.Cotia"
 
@@ -21,13 +23,12 @@ class TestVendasSnapshot(unittest.TestCase):
         script.query_ssas = self.original_query
         script.MARCA = self.original_marca
         script.LOJA = self.original_loja
+        script._FONTE_VENDAS_ATIVA = self.original_fonte_vendas
 
     def test_totais_d1_e_comparacao_outubro(self):
         esperado = {
-            "v_jan": 433, "v_fev": 309, "v_mar": 353, "v_abr": 223,
-            "v_mai": 189, "v_jun": 269, "v_jul": 220, "v_ago": 208,
-            "v_set": 221, "v_out": 373, "v_nov": 282, "v_dez": 334,
-            "v_mes_atual": 94,
+            "v_jul": 220, "v_ago": 208, "v_set": 221,
+            "v_out": 373, "v_mes_atual": 94,
         }
         esperado["registros"] = 80
         capturado = {}
@@ -39,23 +40,24 @@ class TestVendasSnapshot(unittest.TestCase):
 
         script.query_ssas = fake_query
         snap = datetime.date(2026, 10, 19)
-        resultado = script.buscar_totais_vendas_snapshot(None, snap)
+        resultado = script.buscar_totais_vendas_snapshot(
+            None, snap, [(2026, 7), (2026, 8), (2026, 9)]
+        )
 
         valores = [item["vendas"] for item in resultado["vendas_mensais_ano_anterior"]]
-        self.assertEqual(
-            valores,
-            [433, 309, 353, 223, 189, 269, 220, 208, 221, 373, 282, 334],
-        )
+        self.assertEqual(valores, [220, 208, 221])
         self.assertIn("DATE(2026,10,19)", capturado["dax"])
         self.assertIn("DIM_Empresa[NM_APELIDO]", capturado["dax"])
         self.assertIn("DIM_MARCA_PRODUTO[DS_MARCA]", capturado["dax"])
         self.assertIn("FAT_ESTOQUE_RUPTURA[MovimentoVendaMESATUAL]", capturado["dax"])
 
-        self.assertEqual(resultado["vendas_mensais_ano_anterior"][0]["mes"], "2025-01")
+        self.assertEqual(resultado["vendas_mensais_ano_anterior"][0]["mes"], "2026-07")
         self.assertEqual(
             resultado["vendas_mensais_ano_anterior"][0]["campo"],
-            "MovimentoVendaJAN",
+            "MovimentoVendaJUL",
         )
+        self.assertNotIn("MovimentoVendaJAN", capturado["dax"])
+        self.assertNotIn("MovimentoVendaFEV", capturado["dax"])
 
         comp = resultado["comparacao"]
         self.assertEqual(comp["mes_referencia"], "2026-10")
@@ -127,6 +129,49 @@ class TestVendasSnapshot(unittest.TestCase):
         )
         self.assertEqual(serie["ID1"][(2026, 1)], 15)
         self.assertEqual(por_produto["PROD1"][(2026, 1)], 15)
+
+    def test_consultas_de_vendas_priorizam_cubo_vendas(self):
+        chamadas = []
+
+        def fake_query(_p, conn, _dax):
+            chamadas.append(conn)
+            return [{"ok": True}]
+
+        script.query_ssas = fake_query
+        script._FONTE_VENDAS_ATIVA = None
+        script.query_ssas_vendas(None, "EVALUATE ROW()")
+        script.query_ssas_vendas(None, "EVALUATE ROW()")
+
+        self.assertEqual(chamadas, [script.CONN_VENDA, script.CONN_VENDA])
+        self.assertEqual(script._FONTE_VENDAS_ATIVA, "venda")
+
+    def test_fallback_para_cubo_estoque_quando_cubo_vendas_nao_aceita_dax(self):
+        chamadas = []
+
+        def fake_query(_p, conn, _dax):
+            chamadas.append(conn)
+            if conn == script.CONN_VENDA:
+                raise RuntimeError("campo não encontrado")
+            return [{"ok": True}]
+
+        script.query_ssas = fake_query
+        script._FONTE_VENDAS_ATIVA = None
+        resultado = script.query_ssas_vendas(None, "EVALUATE ROW()")
+        segunda = script.query_ssas_vendas(None, "EVALUATE ROW()")
+
+        self.assertEqual(resultado, [{"ok": True}])
+        self.assertEqual(segunda, [{"ok": True}])
+        self.assertEqual(
+            chamadas,
+            [script.CONN_VENDA, script.CONN_ESTOQUE, script.CONN_ESTOQUE],
+        )
+        self.assertEqual(script._FONTE_VENDAS_ATIVA, "estoque")
+
+    def test_janela_padrao_consulta_tres_meses_completos(self):
+        self.assertEqual(
+            script.meses_completos(datetime.date(2026, 11, 17), 3),
+            [(2026, 8), (2026, 9), (2026, 10)],
+        )
 
     def test_valor_ausente_nao_vira_zero_confirmado(self):
         resultado = script.resumir_vendas_totais_por_mes(

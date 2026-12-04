@@ -1,0 +1,34 @@
+RELATÓRIO DE VALIDAÇÃO — PRICING NEWPARTS / BASE BARBARESCO + SSAS
+=================================================================
+Data da adaptação: 25/11/2026
+
+FONTES E PRIORIDADE
+- Principal: Base Barbaresco.xlsx.
+- Chave: SKU do conjunto operacional x CÓD da planilha.
+- Campos principais: CUSTO, PREVE4, DESCONTO VENDA, PV REAL, LB e %MG.
+- Fallback: SSAS_ESTOQUE, somente para SKU ausente, duplicado ou inválido na Base Barbaresco.
+- Campos de fallback: DIM_PRODUTOS[VL_PRECO_BRUTO] por CD_IDFORTBRAS e custo unitário Vlr_Estoque / EstoqueQuantItem.
+
+RESULTADO DO CRUZAMENTO PRELIMINAR
+- Linhas de dados na Base Barbaresco: 4.029.
+- Códigos únicos e válidos na base: 4.029.
+- SKUs do dashboard avaliados: 1.126.
+- Correspondências válidas na Base Barbaresco: 901.
+- SKUs aguardando fallback SSAS: 225.
+- Nenhum preço antigo do JSON anterior foi reaproveitado para os 225 pendentes.
+
+REGRA DE SEGURANÇA
+- O SSAS é consultado somente para os IDs pendentes.
+- O preço só é aceito quando o identificador retorna um único valor consistente.
+- Se houver preços divergentes para o mesmo identificador, o item fica sem fonte suficiente e é encaminhado para conferência.
+- O HTML informa a origem do preço/custo (Base Barbaresco, Fallback SSAS ou Aguardando fallback).
+
+TESTES LOCAIS
+- 25 testes automatizados aprovados.
+- Compilação do extrator Python aprovada.
+- Sintaxe JavaScript do HTML e do arquivo dados_newparts.js aprovada via node --check.
+
+LIMITAÇÕES
+- A consulta efetiva ao SSAS não foi executada neste ambiente; depende de Windows, ADOMD.NET, config_local.py e acesso corporativo.
+- O arquivo de dados desta entrega mantém estoque D-1 de 23/11/2026, gerado em 24/11/2026. A Base Barbaresco foi aplicada aos 901 itens correspondentes; os 225 restantes estão sinalizados para consulta SSAS na próxima execução do extrator.
+- A validação do HTML foi estática e por testes; não houve validação visual interativa em navegador corporativo.
