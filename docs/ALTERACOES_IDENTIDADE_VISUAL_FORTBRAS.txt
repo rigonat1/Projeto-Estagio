@@ -1,7 +1,7 @@
 ALTERACOES VISUAIS - MANUAL DE COMUNICACAO FORTBRAS
 
 Arquivo atualizado:
-- Dashboard_Giro_NewParts_Operacional_Novo.html
+- dashboard/Dashboard_Giro_NewParts.html
 
 Paleta aplicada a partir das amostras visuais do manual:
 - Verde:       #008237

@@ -1,8 +1,8 @@
 ﻿    # -*- coding: utf-8 -*-
 
 """
-    script_extrator_newparts.py  (v3 - DAX, cubos de producao)
-    ==========================================================
+    extrator_newparts.py  (v3 - DAX, cubos de producao)
+    ====================================================
     Extrai estoque + vendas da marca "Newparts" na loja Menil.Cotia para o
     simulador de promocao (dados_newparts.js).
 
@@ -18,12 +18,12 @@
     5. A comparacao mensal e calculada no snapshot de referencia selecionado para o mesmo mes
         do ano anterior, sem misturar as duas series.
 
-    Uso (CMD, na pasta do script):
-        python script_extrator_newparts.py
-        python script_extrator_newparts.py --item 1106590     (imprime o item p/ conferir)
+    Uso (CMD, na raiz do projeto):
+        python src\\extrator_newparts.py
+        python src\\extrator_newparts.py --item 1106590     (imprime o item p/ conferir)
 
     Fonte de preço primária: Base Barbaresco.xlsx; fallback apenas para SKUs ausentes via SSAS_ESTOQUE.
-    Saida: dados_newparts.js (const RAW_NEWPARTS = {...};) na mesma pasta do HTML.
+    Saida: dados/dados_newparts.js (const RAW_NEWPARTS = {...};) lido pelo dashboard.
 """
 
 import sys
@@ -36,6 +36,15 @@ import datetime
 import math
 import calendar
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+# Caminhos do projeto (script em src/, dados em dados/, configuração na raiz).
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+DIR_DADOS = os.path.join(BASE_DIR, 'dados')
+for _caminho_import in (SRC_DIR, BASE_DIR):
+    if _caminho_import not in sys.path:
+        sys.path.insert(0, _caminho_import)
+
 from config_local import CONN_ESTOQUE, CONN_VENDA
 from cache_local import CacheLocal
 import datetime
@@ -45,9 +54,9 @@ LOJA = 'Menil.Cotia'        # DIM_Empresa[NM_APELIDO] (estoque) / DIM_EMPRESA[NM
 N_MESES = 3                 # 3 meses completos; mês corrente é consultado à parte
 DIAS_MES = 30
 LIQUIDO = 0.80
-OUT_JS = 'dados_newparts.js'
-PLANILHA_REFERENCIA = 'Base Barbaresco.xlsx'
-OUT_AUDITORIA = 'auditoria_precos_cotia.csv'
+OUT_JS = os.path.join(DIR_DADOS, 'dados_newparts.js')
+PLANILHA_REFERENCIA = os.path.join(DIR_DADOS, 'Base Barbaresco.xlsx')
+OUT_AUDITORIA = os.path.join(DIR_DADOS, 'auditoria_precos_cotia.csv')
 CACHE_VALIDADE_DIAS = 7     # meses fechados podem ser revalidados semanalmente
 CACHE_VERSAO = 'v2'          # invalida caches da extração anterior e separa a nova fonte/consulta
 
@@ -391,7 +400,7 @@ def _taxa_decimal(valor, padrao=None):
 
 def carregar_precos_referencia(caminho=None):
         """Carrega Base Barbaresco por CÓD e mantém custo, preço, desconto, LB e %MG da fonte."""
-        pasta = os.path.dirname(os.path.abspath(__file__))
+        pasta = DIR_DADOS
         if caminho is None:
             caminho = os.path.join(pasta, PLANILHA_REFERENCIA)
         elif not os.path.isabs(caminho):
@@ -527,8 +536,8 @@ def montar_dados_preco(codigo, custo_banco, preco_banco, precos_ref, codigos_dup
                 'precoEncontradoPlanilha': True,
                 'precoEncontradoBanco': False,
                 'custoEncontradoBanco': False,
-                'precoFonte': PLANILHA_REFERENCIA,
-                'custoFonte': PLANILHA_REFERENCIA,
+                'precoFonte': os.path.basename(PLANILHA_REFERENCIA),
+                'custoFonte': os.path.basename(PLANILHA_REFERENCIA),
                 'fontePricing': 'BASE_BARBARESCO',
                 'precoReferenciaStatus': status_base,
                 'codigoPlanilha': referencia['codigo'],
@@ -573,10 +582,8 @@ def montar_dados_preco(codigo, custo_banco, preco_banco, precos_ref, codigos_dup
 
 def salvar_auditoria_precos(linhas):
         """Gera um CSV de auditoria comparando o preço legado do banco com a referência Excel."""
-        caminho = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            OUT_AUDITORIA
-        )
+        caminho = OUT_AUDITORIA
+        os.makedirs(os.path.dirname(caminho), exist_ok=True)
         colunas = [
             'codigo_produto_banco', 'codigo_produto_planilha', 'id_fortbras',
             'status_correspondencia', 'fonte_preco_final', 'preco_banco_dados',
@@ -1876,7 +1883,7 @@ def main():
             pos_item = sys.argv.index('--item')
             if pos_item + 1 >= len(sys.argv) or sys.argv[pos_item + 1].startswith('--'):
                 raise SystemExit(
-                    'Uso: python script_extrator_newparts_v3.py [--item CD_PRODUTO]'
+                    'Uso: python src\\extrator_newparts.py [--item CD_PRODUTO]'
                 )
             item_debug = txt(sys.argv[pos_item + 1])
 
@@ -2354,7 +2361,7 @@ def main():
                     'itens_sem_fonte_preco': sem_fonte,
                     'itens_aguardando_fallback_ssas': 0,
                     'ids_consultados_no_fallback': len(ids_fallback_preco),
-                    'relatorio': OUT_AUDITORIA,
+                    'relatorio': os.path.basename(OUT_AUDITORIA),
                 },
                 'fonte': (
                     'Estoque: SSAS_ESTOQUE / FAT_ESTOQUE_RUPTURA. '
@@ -2408,6 +2415,7 @@ def main():
             'itens': itens,
         }
 
+        os.makedirs(os.path.dirname(OUT_JS), exist_ok=True)
         with open(
             OUT_JS,
             'w',

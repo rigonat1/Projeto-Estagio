@@ -8,9 +8,11 @@ from unittest.mock import patch
 from openpyxl import Workbook
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
+SRC_DIR = PROJECT_DIR / "src"
+sys.path.insert(0, str(SRC_DIR))
 sys.path.insert(0, str(PROJECT_DIR))
 
-import script_extrator_newparts_v3 as script
+import extrator_newparts as script
 
 
 HEADERS = [
@@ -76,7 +78,7 @@ class TestReferenciaBaseBarbaresco(unittest.TestCase):
         self.assertEqual(self.precos["00123"]["codigo"], "00123")
 
     def test_base_real_anexada_e_lida_pelo_extrator(self):
-        arquivo = PROJECT_DIR / script.PLANILHA_REFERENCIA
+        arquivo = Path(script.PLANILHA_REFERENCIA)
         precos, duplicados, stats = script.carregar_precos_referencia(str(arquivo))
         self.assertTrue(stats["base_disponivel"])
         self.assertEqual(stats["arquivo"], "Base Barbaresco.xlsx")

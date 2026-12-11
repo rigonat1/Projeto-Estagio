@@ -14,10 +14,12 @@ from decimal import Decimal
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
+SRC_DIR = PROJECT_DIR / "src"
+sys.path.insert(0, str(SRC_DIR))
 sys.path.insert(0, str(PROJECT_DIR))
 
 from cache_local import CacheLocal
-import script_extrator_newparts_v3 as script
+import extrator_newparts as script
 
 
 class TestCacheConsultas(unittest.TestCase):

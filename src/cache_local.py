@@ -14,8 +14,9 @@ from typing import Any
 class CacheLocal:
     """Armazena resultados consolidados por chave, com validade configurável.
 
-    O banco é criado na pasta ``cache`` ao lado deste módulo. SQLite faz parte
-    da biblioteca padrão do Python; não é necessário instalar dependências.
+    O banco é criado na pasta ``cache`` na raiz do projeto (um nível acima
+    deste módulo). SQLite faz parte da biblioteca padrão do Python; não é
+    necessário instalar dependências.
     """
 
     def __init__(
@@ -26,7 +27,7 @@ class CacheLocal:
         if validade_dias < 0:
             raise ValueError("validade_dias não pode ser negativo")
 
-        pasta_projeto = Path(__file__).resolve().parent
+        pasta_projeto = Path(__file__).resolve().parents[1]
         self.caminho = Path(caminho) if caminho else (
             pasta_projeto / "cache" / "newparts_cache.sqlite3"
         )

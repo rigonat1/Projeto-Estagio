@@ -10,13 +10,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@300;400;500;600;700;800&family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<!-- dados_newparts.js — gerado por script_extrator_newparts.py, com os dados
-     REAIS da marca Newparts extraídos do SSAS_ESTOQUE (FRTSAO-DWDEV\HOM).
-     Precisa estar na MESMA pasta deste HTML. Se o arquivo não existir (ainda
-     não gerado, ou renomeado/movido), o dashboard cai automaticamente para os
-     26 itens de demonstração fictícios, sem quebrar — ver bloco de carga
-     mais abaixo, próximo a "let ITEMS=". -->
-<script src="dados_newparts.js" onerror="console.warn('dados_newparts.js não encontrado — usando dados de demonstração fictícios.')"></script>
+<!-- dados_newparts.js — gerado por src/extrator_newparts.py, com os dados
+     REAIS da marca Newparts extraídos do SSAS_ESTOQUE.
+     Fica na pasta dados/ (um nível acima deste HTML). Se o arquivo não existir
+     (ainda não gerado, ou renomeado/movido), o dashboard cai automaticamente
+     para os 26 itens de demonstração fictícios, sem quebrar — ver bloco de
+     carga mais abaixo, próximo a "let ITEMS=". -->
+<script src="../dados/dados_newparts.js" onerror="console.warn('dados_newparts.js não encontrado — usando dados de demonstração fictícios.')"></script>
 <style>
 /* ============================================================
    GIRO NEWPARTS — VERSÃO OPERACIONAL
@@ -719,7 +719,7 @@ function escopoResumo(){
 
 // Indicador visual no rodapé da sidebar: deixa explícito se o dashboard está
 // rodando com dados reais (SSAS_ESTOQUE) ou com a demonstração fictícia —
-// evita qualquer dúvida ao abrir o arquivo sem o dados_newparts.js ao lado.
+// evita qualquer dúvida ao abrir o arquivo sem o dados/dados_newparts.js.
 (function marcarFonteDados(){
   const el = document.getElementById('fonteDadosPill');
   if(!el) return;

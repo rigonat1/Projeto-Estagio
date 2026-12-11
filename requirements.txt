@@ -1,0 +1,7 @@
+# Dependências Python do extrator Newparts.
+# O Microsoft ADOMD.NET e o acesso ao SSAS são configurados no ambiente
+# corporativo e não são instalados por este arquivo.
+
+pyadomd
+pythonnet
+openpyxl

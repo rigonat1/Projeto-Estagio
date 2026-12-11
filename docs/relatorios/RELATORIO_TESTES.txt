@@ -28,8 +28,8 @@ NÃO VALIDADO NESTE AMBIENTE
 - Navegação visual interativa em navegador corporativo.
 
 PRÓXIMA VALIDAÇÃO NO AMBIENTE CORPORATIVO
-1. Confirmar Base Barbaresco.xlsx na pasta do script.
-2. Executar python .\script_extrator_newparts_v3.py.
+1. Confirmar Base Barbaresco.xlsx na pasta dados/.
+2. Executar python .\src\extrator_newparts.py.
 3. Conferir no log: quantidade de SKUs enviados ao fallback SSAS.
-4. Abrir auditoria_precos_cotia.csv e validar os 225 códigos que não estavam na planilha.
+4. Abrir dados/auditoria_precos_cotia.csv e validar os 225 códigos que não estavam na planilha.
 5. Confirmar que os itens aparecem como Base Barbaresco, Fallback SSAS ou Sem fonte suficiente no HTML.

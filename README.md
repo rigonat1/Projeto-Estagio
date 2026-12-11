@@ -29,16 +29,16 @@ Os campos efetivamente disponíveis dependem das medidas e dimensões acessívei
 SSAS / modelos de dados corporativos
                 |
                 v
-script_extrator_newparts_v3.py
+src/extrator_newparts.py
                 |
                 v
-dados_newparts.js (arquivo gerado localmente)
+dados/dados_newparts.js (arquivo gerado localmente)
                 |
                 v
-Dashboard HTML de acompanhamento operacional
+dashboard/Dashboard_Giro_NewParts.html
 ```
 
-O extrator prepara os dados; o dashboard HTML é a camada de visualização. O arquivo `dados_newparts.js` é gerado localmente e está no `.gitignore` porque pode conter informações operacionais reais da empresa.
+O extrator prepara os dados; o dashboard HTML é a camada de visualização. O arquivo `dados/dados_newparts.js` é gerado localmente e está no `.gitignore` porque pode conter informações operacionais reais da empresa.
 
 ## Estrutura dos arquivos
 
@@ -46,19 +46,29 @@ O extrator prepara os dados; o dashboard HTML é a camada de visualização. O a
 PROJETO_ESTAGIOV2/
 ├── .gitignore
 ├── README.md
-├── script_extrator_newparts_v3.py
-├── cache_local.py           # cache SQLite local (consultas, vendas e categorias)
-├── config_local.py          # configuração local; não versionar
-├── cache/                   # banco SQLite gerado automaticamente; não versionar
-└── dados_newparts.js        # saída gerada; não versionar
+├── requirements.txt
+├── config_local.example.py   # modelo de configuração local
+├── config_local.py           # configuração real; não versionar
+├── src/
+│   ├── extrator_newparts.py  # extrator SSAS -> dados_newparts.js
+│   └── cache_local.py        # cache SQLite local
+├── dashboard/
+│   └── Dashboard_Giro_NewParts.html
+├── dados/                    # planilhas, saída e auditorias; não versionar
+├── cache/                    # banco SQLite gerado automaticamente; não versionar
+├── docs/
+│   ├── LEIA-ME.txt
+│   ├── ALTERACOES_IDENTIDADE_VISUAL_FORTBRAS.txt
+│   └── relatorios/
+└── tests/
 ```
 
-O dashboard HTML pode ficar na mesma pasta ou em outro local, conforme a organização do projeto. A estrutura acima destaca os arquivos principais do extrator e os arquivos locais ignorados pelo Git.
+Os arquivos de dados e de configuração local ficam fora do controle de versão. A pasta `dados/` reúne as planilhas de referência (`Base Barbaresco.xlsx`, `NEW PARTS ESTAGIO - Margem.csv`), a saída `dados_newparts.js` e as auditorias em CSV. A pasta `docs/` concentra os guias e relatórios históricos; o código-fonte fica em `src/`.
 
 ## Requisitos
 
 - Python instalado no computador.
-- Biblioteca `pyadomd` e dependências necessárias para conexão com SSAS.
+- Dependências Python do projeto: instale com `pip install -r requirements.txt` (`pyadomd`, `pythonnet` e `openpyxl`).
 - Cliente/assembly compatível do **Microsoft ADOMD.NET**, conforme a configuração do ambiente.
 - Acesso de rede e permissão de leitura aos modelos SSAS utilizados pelo script.
 - Arquivo local `config_local.py` com as configurações esperadas pelo extrator.
@@ -69,7 +79,7 @@ A instalação exata das dependências do ADOMD.NET pode variar conforme a vers�
 
 O script importa as configurações do arquivo `config_local.py`. O estoque usa `CONN_ESTOQUE`; as consultas de vendas tentam primeiro `CONN_VENDA`. Se o cubo de vendas não aceitar os nomes de dimensões/medidas usados pelo extrator, o script registra o aviso e usa `CONN_ESTOQUE` como fallback. Esse arquivo deve existir localmente, mas **não deve ser adicionado ao Git**.
 
-Exemplo ilustrativo — substitua os valores de exemplo pelas configurações autorizadas do seu ambiente:
+Copie o modelo `config_local.example.py` para `config_local.py` e preencha com as configurações autorizadas do seu ambiente:
 
 ```python
 # config_local.py
@@ -86,7 +96,7 @@ Não coloque senhas, tokens, nomes de servidores internos ou outras informaçõe
 3. Execute:
 
    ```powershell
-   python .\script_extrator_newparts_v3.py
+   python .\src\extrator_newparts.py
    ```
 
 4. Confira as mensagens exibidas no terminal para validar a conexão, a data D-1 exata, o histórico mensal móvel e a conferência dos campos mensais no snapshot D-1.
@@ -94,12 +104,12 @@ Não coloque senhas, tokens, nomes de servidores internos ou outras informaçõe
 6. Para consultar um produto pelo campo `DIM_PRODUTOS[CD_PRODUTO]`, execute, por exemplo:
 
    ```powershell
-   python .\script_extrator_newparts_v3.py --item AP100001
+   python .\src\extrator_newparts.py --item AP100001
    ```
 
    A consulta individual exibe descrição, vendas mensais, curva contábil, valor financeiro pela medida `_R$ Estoque Disp` e quantidade em estoque (`EstoqueQuantItem`). Valores de venda `null` indicam que não houve dado retornado para aquele produto/mês e não são tratados como zero confirmado. Se o produto existir na dimensão, mas não houver registro de estoque no snapshot/escopo atual, os indicadores de estoque serão apresentados como indisponíveis, sem assumir que o saldo é zero.
-7. Verifique se o arquivo `dados_newparts.js` foi gerado/atualizado no local esperado pelo dashboard.
-8. Abra o dashboard HTML localmente, conforme a configuração do projeto, para visualizar os dados.
+7. Verifique se o arquivo `dados/dados_newparts.js` foi gerado/atualizado no local esperado pelo dashboard.
+8. Abra `dashboard/Dashboard_Giro_NewParts.html` localmente para visualizar os dados.
 
 ### Cache local (SQLite)
 
@@ -119,16 +129,16 @@ Opções de execução:
 
 ```powershell
 # Execução normal: usa o cache válido e grava apenas o que faltar/vencer
-python .\script_extrator_newparts_v3.py
+python .\src\extrator_newparts.py
 
 # Força nova consulta ao SSAS e substitui o cache (todas as chaves)
-python .\script_extrator_newparts_v3.py --atualizar-cache
+python .\src\extrator_newparts.py --atualizar-cache
 
 # Não lê nem grava o cache nesta execução
-python .\script_extrator_newparts_v3.py --sem-cache
+python .\src\extrator_newparts.py --sem-cache
 
 # Pode combinar a consulta individual de produto com a atualização do cache
-python .\script_extrator_newparts_v3.py --item AP100001 --atualizar-cache
+python .\src\extrator_newparts.py --item AP100001 --atualizar-cache
 ```
 
 Use `--atualizar-cache` quando o SSAS reprocessar a posição D-1 depois de uma execução já feita no mesmo dia; caso contrário, a segunda execução reutiliza o resultado gravado.
@@ -151,14 +161,15 @@ Se ocorrer uma falha de conexão, verifique o acesso à rede corporativa, as per
 O `.gitignore` deve manter fora do repositório, no mínimo:
 
 - `config_local.py` e arquivos de ambiente;
-- `dados_newparts.js` e outras extrações reais;
+- `dados/dados_newparts.js` e outras extrações reais;
 - planilhas, bancos de dados locais, logs, caches e ambientes virtuais.
 
 Para verificar se os principais arquivos continuam ignorados, execute:
 
 ```powershell
  git check-ignore -v config_local.py
- git check-ignore -v dados_newparts.js
+ git check-ignore -v dados/dados_newparts.js
+ git check-ignore -v "dados/Base Barbaresco.xlsx"
 ```
 
 Se um arquivo sensível já tiver sido rastreado pelo Git, apenas adicioná-lo ao `.gitignore` não o remove do histórico. Antes de compartilhar o repositório, confirme o conteúdo dos commits e solicite orientação adequada se alguma credencial ou informação confidencial tiver sido registrada.
@@ -200,21 +211,23 @@ python -m unittest discover -s tests -v
 
 Eles verificam a agregação de referência no D-1, o mapeamento do mês atual para o campo correspondente do ano anterior, o cálculo percentual, a seleção estrita da data e o uso de `MovimentoVendaMESATUAL` na série histórica. Os testes simulados não comprovam a disponibilidade nem os totais do SSAS corporativo.
 
+> **Observação:** parte dos testes de `tests/` referencia funções de versões anteriores do extrator (cache configurável, categorias e comparativo entre lojas) que ainda não estão em `src/extrator_newparts.py`. Esses casos aparecem como erro até a reconciliação entre código e testes; os testes de pricing, cache básico e vendas seguem válidos.
+
 
 ## Validação de preços pela referência de Cotia
 
-O extrator usa `NEW PARTS ESTAGIO - Margem.csv` (incluído na pasta do projeto) como fonte oficial para os campos de preço. A comparação é feita entre o código `CD_PRODUTO` do SSAS e a coluna C da referência, preservando o código como texto e seus zeros à esquerda.
+O extrator usa `dados/NEW PARTS ESTAGIO - Margem.csv` (incluído na pasta de dados do projeto) como fonte oficial para os campos de preço. A comparação é feita entre o código `CD_PRODUTO` do SSAS e a coluna C da referência, preservando o código como texto e seus zeros à esquerda.
 
 - Coluna M: preço de compra/custo unitário.
 - Coluna N: preço cheio utilizado no dashboard.
 - Coluna O: preço líquido com 20% de desconto.
 - Coluna P: margem da referência.
 
-Quando o código não tiver uma correspondência única e válida, o extrator não estima nem reaproveita o preço do banco: preço cheio, preço líquido e margem ficam indisponíveis, e o dashboard bloqueia sugestões de alteração para aquele item. A execução do extrator gera `auditoria_precos_cotia.csv`, com o preço disponível no banco, os valores de referência e a diferença entre eles.
+Quando o código não tiver uma correspondência única e válida, o extrator não estima nem reaproveita o preço do banco: preço cheio, preço líquido e margem ficam indisponíveis, e o dashboard bloqueia sugestões de alteração para aquele item. A execução do extrator gera `dados/auditoria_precos_cotia.csv`, com o preço disponível no banco, os valores de referência e a diferença entre eles.
 
 ## Referência de preços e cálculo das margens
 
-A referência é relacionada item a item pelo código do produto do SSAS (`CD_PRODUTO`) com a coluna C da planilha. O código é tratado como texto para preservar zeros à esquerda. O CSV `NEW PARTS ESTAGIO - Margem.csv` incluído no projeto é utilizado por padrão. Se houver uma versão `NEW PARTS ESTAGIO - Margem.xlsx` ou `.xlsm` na pasta, ela terá prioridade. Para leitura de `.xlsx`/`.xlsm`, instale `openpyxl` (`pip install openpyxl`).
+A referência é relacionada item a item pelo código do produto do SSAS (`CD_PRODUTO`) com a coluna C da planilha. O código é tratado como texto para preservar zeros à esquerda. O CSV `dados/NEW PARTS ESTAGIO - Margem.csv` incluído no projeto é utilizado por padrão. Se houver uma versão `NEW PARTS ESTAGIO - Margem.xlsx` ou `.xlsm` na pasta `dados/`, ela terá prioridade. Para leitura de `.xlsx`/`.xlsm`, instale `openpyxl` (`pip install openpyxl`).
 
 Mapeamento e regra:
 
@@ -227,7 +240,7 @@ Mapeamento e regra:
 
 A auditoria registra os valores originais de O/P ao lado dos valores recalculados. Códigos ausentes, duplicados ou com custo/preço inválido não recebem preço/margem estimados, e o dashboard mantém as sugestões de alteração bloqueadas para esses itens.
 
-**Conferência realizada nesta versão:** o arquivo `NEW PARTS ESTAGIO - Margem.csv` contém 3.993 registros de Cotia, 3.991 códigos com valores válidos e nenhum código duplicado. Na base `dados_newparts.js` incluída no pacote, foram encontradas 907 correspondências e 240 itens sem correspondência na coluna C. A relação completa está em `itens_sem_correspondencia_newparts.csv`; a auditoria item a item está em `auditoria_margens_newparts.csv`. O extrator preserva a consulta ao SSAS e atualiza preço cheio, custo e margem a partir da referência sempre que houver correspondência única e válida.
+**Conferência realizada nesta versão:** o arquivo `dados/NEW PARTS ESTAGIO - Margem.csv` contém 3.993 registros de Cotia, 3.991 códigos com valores válidos e nenhum código duplicado. Na base `dados/dados_newparts.js` incluída no pacote, foram encontradas 907 correspondências e 240 itens sem correspondência na coluna C. A relação completa está em `dados/itens_sem_correspondencia_newparts.csv`; a auditoria item a item está em `dados/auditoria_margens_newparts.csv`. O extrator preserva a consulta ao SSAS e atualiza preço cheio, custo e margem a partir da referência sempre que houver correspondência única e válida.
 
 ## Atualização do dashboard e comparativo entre lojas Menil
 
@@ -243,9 +256,9 @@ O histórico usa os campos `MovimentoVendaJAN` a `MovimentoVendaDEZ` de `FAT_EST
 
 O dashboard apresenta, para cada outra loja própria, **estoque, vendas dos últimos 3 meses, vendas de 12 meses, última venda, cobertura em dias, curva e ação sugerida**. A transferência só é recomendada quando o destino tem venda recente e recorrente e espaço real de estoque (cobertura abaixo de 75% da meta), e quando Cotia mantém saldo após a reserva mínima. Sem essa combinação, o dashboard avalia o ajuste de preço: reduz no máximo `CFG.limiteReducao` (5%), nunca abaixo do piso de margem de 22%, e bloqueia a redução quando o estoque de Cotia está em nível de segurança ou quando as vendas estão acelerando. O registro no dashboard é apenas um plano de análise; não movimenta estoque no ERP.
 
-O arquivo `dados_newparts.js` gerado nesta versão contém a posição de Menil.Cotia no snapshot D-1 e o comparativo das outras lojas Menil, incluindo o histórico mensal de vendas por SKU. O comparativo é armazenado em cache SQLite com validade de 1 dia e pode ser forçado com `--atualizar-cache`.
+O arquivo `dados/dados_newparts.js` gerado nesta versão contém a posição de Menil.Cotia no snapshot D-1 e o comparativo das outras lojas Menil, incluindo o histórico mensal de vendas por SKU. O comparativo é armazenado em cache SQLite com validade de 1 dia e pode ser forçado com `--atualizar-cache`.
 
-A planilha complementar `Analise_Pricing_Newparts_Menil_Cotia.xlsx` contém resumo, SKUs, premissas editáveis e uma aba preparada para receber o comparativo real das lojas. Os valores de VMD/cobertura posteriores no acompanhamento do dashboard são estimativas registradas para acompanhamento, não dados de retorno automático do BI.
+A planilha complementar `dados/Analise_Pricing_Newparts_Menil_Cotia.xlsx` contém resumo, SKUs, premissas editáveis e uma aba preparada para receber o comparativo real das lojas. Os valores de VMD/cobertura posteriores no acompanhamento do dashboard são estimativas registradas para acompanhamento, não dados de retorno automático do BI.
 
 
 
@@ -253,11 +266,11 @@ A planilha complementar `Analise_Pricing_Newparts_Menil_Cotia.xlsx` contém resu
 
 O extrator segue uma regra de prioridade para impedir que preços antigos ou divergentes sejam usados sem validação:
 
-1. **Fonte principal:** `Base Barbaresco.xlsx`, localizada na mesma pasta do extrator. A chave é `SKU` do item (`CD_PRODUTO`) contra a coluna `CÓD` da planilha.
+1. **Fonte principal:** `dados/Base Barbaresco.xlsx`, localizada na pasta de dados do projeto. A chave é `SKU` do item (`CD_PRODUTO`) contra a coluna `CÓD` da planilha.
 2. **Validação da correspondência:** o código precisa aparecer uma única vez e ter custo, preço cheio e preço líquido válidos. Quando isso ocorre, o extrator usa `CUSTO`, `PREVE4`, `DESCONTO VENDA`, `PV REAL`, `LB` e `%MG` da planilha.
 3. **Fallback:** somente os códigos ausentes, duplicados ou com valores obrigatórios inválidos são consultados no SSAS. A consulta é filtrada por `CD_IDFORTBRAS` e busca `DIM_PRODUTOS[VL_PRECO_BRUTO]`; o custo unitário é calculado pela posição de estoque (`Vlr_Estoque / EstoqueQuantItem`).
 4. **Ambiguidade:** se o SSAS retornar mais de um preço diferente para o mesmo identificador, o extrator não escolhe arbitrariamente. O preço fica sem fonte suficiente e aparece na auditoria para conferência.
-5. **Saída:** `dados_newparts.js` recebe os campos e a origem de cada preço/custo. O HTML apenas apresenta o resultado; ele não abre arquivo Excel nem conecta diretamente ao banco.
+5. **Saída:** `dados/dados_newparts.js` recebe os campos e a origem de cada preço/custo. O HTML apenas apresenta o resultado; ele não abre arquivo Excel nem conecta diretamente ao banco.
 
 ### Fluxo da busca
 
@@ -265,7 +278,7 @@ O extrator segue uma regra de prioridade para impedir que preços antigos ou div
 SKU do item
    |
    v
-Base Barbaresco.xlsx
+dados/Base Barbaresco.xlsx
    |
    +-- correspondência única e válida --> usar a planilha
    |
@@ -275,9 +288,9 @@ Base Barbaresco.xlsx
                                             +-- dados ausentes/ambíguos --> sinalizar sem fonte suficiente
    |
    v
-dados_newparts.js --> Dashboard HTML
+dados/dados_newparts.js --> Dashboard HTML
 ```
 
 O SSAS utilizado pelo extrator é um modelo analítico consultado por DAX/ADOMD.NET. Portanto, a regra de fallback do projeto não é um `JOIN` SQL direto entre bancos relacionais. Para tabelas relacionais em dois bancos SQL Server na mesma instância, o padrão é `Banco.Schema.Tabela`; entre servidores diferentes, é necessário configurar um Linked Server ou outro mecanismo de acesso autorizado.
 
-**Importante:** depois de atualizar `Base Barbaresco.xlsx`, execute o extrator no ambiente corporativo para consultar os SKUs que não tenham correspondência válida na planilha e renovar a posição D-1. Sem essa execução, os itens pendentes ficam identificados como `AGUARDANDO_FALLBACK_SSAS`.
+**Importante:** depois de atualizar `dados/Base Barbaresco.xlsx`, execute o extrator no ambiente corporativo para consultar os SKUs que não tenham correspondência válida na planilha e renovar a posição D-1. Sem essa execução, os itens pendentes ficam identificados como `AGUARDANDO_FALLBACK_SSAS`.

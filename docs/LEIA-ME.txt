@@ -1,16 +1,15 @@
 GIRO NEWPARTS — OPERACIONAL (VERSÃO ATUALIZADA)
 
 Arquivos principais
-- Dashboard_Giro_NewParts_Operacional_Novo.html — dashboard atualizado.
-- dados_newparts.js — base Newparts mais recente incluída no pacote; mantenha junto do HTML.
-- script_extrator_newparts_v3.py — extrator atualizado para carregar também estoque, giro e curva das demais lojas próprias Menil.
-- Analise_Pricing_Newparts_Menil_Cotia.xlsx — planilha complementar com resumo, SKUs, premissas e aba preparada para o comparativo entre lojas.
+- dashboard/Dashboard_Giro_NewParts.html — dashboard atualizado.
+- dados/dados_newparts.js — base Newparts mais recente incluída no pacote; o dashboard carrega este arquivo automaticamente.
+- src/extrator_newparts.py — extrator atualizado para carregar também estoque, giro e curva das demais lojas próprias Menil.
+- dados/Analise_Pricing_Newparts_Menil_Cotia.xlsx — planilha complementar com resumo, SKUs, premissas e aba preparada para o comparativo entre lojas.
 
 Como abrir
 1. Extraia o pacote para uma pasta local.
-2. Mantenha Dashboard_Giro_NewParts_Operacional_Novo.html e dados_newparts.js na mesma pasta.
-3. Abra o HTML no navegador.
-4. Para atualizar as informações, execute o extrator Python no ambiente corporativo com acesso ao SSAS e atualize o dados_newparts.js gerado.
+2. Abra dashboard/Dashboard_Giro_NewParts.html no navegador; ele carrega os dados de dados/dados_newparts.js.
+3. Para atualizar as informações, execute `python src\extrator_newparts.py` no ambiente corporativo com acesso ao SSAS. O extrator grava o novo dados/dados_newparts.js.
 
 Alterações desta versão
 - Visão geral: removido o cartão Estoque em risco; acompanhamento geral resumido em SKUs trabalhados, monitorados, ações aprovadas e receita estimada após ação.
@@ -27,7 +26,7 @@ A margem mínima pode ser ajustada na aba Regras do motor. O preço calculado é
 
 Comparativo de outras lojas — atenção
 A base de dados incluída neste ZIP contém a posição de Menil.Cotia em 23/11/2026; ela não traz os registros das demais lojas. Por isso, o comparativo aparece como pendente até que o extrator atualizado seja executado com acesso ao SSAS. O dashboard não inventa estoque, giro ou curva para preencher a comparação.
-Após executar o extrator, o JSON gerado terá o campo lojasMenil por SKU. Substitua o dados_newparts.js ao lado do HTML pelo arquivo novo.
+Após executar o extrator, o JSON gerado terá o campo lojasMenil por SKU. Substitua o dados/dados_newparts.js pelo arquivo novo.
 
 Acompanhamento pós-ação
 Os valores posteriores de VMD e cobertura no detalhe são estimativas/valores de acompanhamento registrados pela interface. Eles não representam uma atualização automática do BI nem faturamento realizado. A receita após ação exibida no resumo é uma projeção de 30 dias baseada no VMD registrado.
@@ -39,7 +38,7 @@ Cache e proteção do banco de produção
 - Entradas com mais de 90 dias são removidas automaticamente no início de cada execução.
 
 Privacidade e dependências
-- dados_newparts.js, arquivos CSV e cache podem conter dados operacionais internos. Não publique o pacote em repositório público.
+- dados/dados_newparts.js, arquivos CSV e cache podem conter dados operacionais internos. Não publique o pacote em repositório público.
 - Chart.js e SheetJS continuam como dependências via CDN, como no projeto original.
 - Configurações e decisões do dashboard ficam no localStorage do navegador/dispositivo utilizado.
 - O extrator requer a configuração local config_local.py, bibliotecas e acesso ao ambiente SSAS corporativo; esse arquivo deve continuar privado.

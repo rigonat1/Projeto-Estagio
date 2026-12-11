@@ -1,18 +1,19 @@
-# Configurações locais e informações sensíveis
+# Configurações locais e credenciais
 
 config_local.py
 .env
 .env.*
-
-# Permite publicar apenas o modelo de configuração fictício
-
 !.env.example
 
-# Dados reais da empresa
+# Cache e banco SQLite gerados automaticamente
+
 /cache/
 
-dados_newparts.js
-dados_newparts_*.js
+# Dados corporativos: planilhas, extrações, auditorias e saída do dashboard
+
+/dados/*
+!/dados/.gitkeep
+dados_newparts*.js
 *.csv
 *.xlsx
 *.xls
@@ -23,7 +24,7 @@ dados_newparts_*.js
 # Logs e arquivos temporários
 
 *.log
-**pycache**/
+__pycache__/
 *.py[cod]
 
 # Ambientes virtuais Python
@@ -41,6 +42,3 @@ env/
 
 Thumbs.db
 desktop.ini
-
-# Auditoria gerada localmente com preços de referência
-auditoria_precos_cotia.csv
