@@ -123,6 +123,25 @@ class CacheLocal:
             with conn:
                 conn.execute("DELETE FROM cache_dados")
 
+    def purgar_antigos(self, dias: int = 90) -> int:
+        """Remove entradas mais antigas que ``dias`` e retorna a quantidade.
+
+        Evita que o banco local cresça indefinidamente com chaves de snapshots
+        antigos. A retenção deve ser maior que a maior validade usada.
+        """
+        if dias <= 0:
+            return 0
+        limite = (
+            datetime.now() - timedelta(days=dias)
+        ).isoformat(timespec="seconds")
+        with closing(self._conectar()) as conn:
+            with conn:
+                cursor = conn.execute(
+                    "DELETE FROM cache_dados WHERE atualizado_em < ?",
+                    (limite,),
+                )
+                return int(cursor.rowcount or 0)
+
     def estatisticas(self) -> dict[str, int]:
         """Retorna quantidade de chaves e registros armazenados."""
         with closing(self._conectar()) as conn:

@@ -45,13 +45,13 @@ class TestVendasSnapshot(unittest.TestCase):
         )
 
         valores = [item["vendas"] for item in resultado["vendas_mensais_ano_anterior"]]
-        self.assertEqual(valores, [220, 208, 221])
+        self.assertEqual(valores, [220, 208, 221, 373])
         self.assertIn("DATE(2026,10,19)", capturado["dax"])
         self.assertIn("DIM_Empresa[NM_APELIDO]", capturado["dax"])
         self.assertIn("DIM_MARCA_PRODUTO[DS_MARCA]", capturado["dax"])
         self.assertIn("FAT_ESTOQUE_RUPTURA[MovimentoVendaMESATUAL]", capturado["dax"])
 
-        self.assertEqual(resultado["vendas_mensais_ano_anterior"][0]["mes"], "2026-07")
+        self.assertEqual(resultado["vendas_mensais_ano_anterior"][0]["mes"], "2025-07")
         self.assertEqual(
             resultado["vendas_mensais_ano_anterior"][0]["campo"],
             "MovimentoVendaJUL",
@@ -66,24 +66,88 @@ class TestVendasSnapshot(unittest.TestCase):
         self.assertEqual(comp["diferenca_absoluta"], -279)
         self.assertEqual(comp["variacao_percentual"], -74.8)
 
-    def test_snapshot_exige_data_exata_e_nao_faz_fallback(self):
-        data_ref = datetime.date.today() - datetime.timedelta(days=1)
+    def test_snapshot_prioriza_d1_quando_ha_dados(self):
+        hoje = datetime.date.today()
+        d1 = hoje - datetime.timedelta(days=1)
+        chamadas = []
 
-        script.query_ssas = lambda *_args: [{
-            "DATA": data_ref,
-            "registros": 1,
-            "qtd": 0,
-        }]
-        self.assertEqual(script.buscar_snapshot(None), data_ref)
+        def fake_query(_p, _conn, dax):
+            chamadas.append(dax)
+            return [{"registros": 10}]
 
-        data_anterior = data_ref - datetime.timedelta(days=1)
-        script.query_ssas = lambda *_args: [{
-            "DATA": data_anterior,
-            "registros": 10,
-            "qtd": 100,
-        }]
-        with self.assertRaises(RuntimeError):
+        script.query_ssas = fake_query
+        self.assertEqual(script.buscar_snapshot(None), d1)
+        self.assertEqual(len(chamadas), 1, "D-1 com dados deve encerrar na primeira consulta")
+        self.assertIn(f"DATE({d1.year},{d1.month},{d1.day})", chamadas[0])
+
+    def test_snapshot_faz_fallback_para_d2_quando_d1_sem_registros(self):
+        hoje = datetime.date.today()
+        d1 = hoje - datetime.timedelta(days=1)
+        d2 = hoje - datetime.timedelta(days=2)
+        chamadas = []
+
+        def fake_query(_p, _conn, dax):
+            chamadas.append(dax)
+            if f"DATE({d1.year},{d1.month},{d1.day})" in dax:
+                return [{"registros": 0}]
+            if f"DATE({d2.year},{d2.month},{d2.day})" in dax:
+                return [{"registros": 5}]
+            return [{"registros": 0}]
+
+        script.query_ssas = fake_query
+        self.assertEqual(script.buscar_snapshot(None), d2)
+        self.assertEqual(len(chamadas), 2)
+        self.assertIn(f"DATE({d1.year},{d1.month},{d1.day})", chamadas[0])
+        self.assertIn(f"DATE({d2.year},{d2.month},{d2.day})", chamadas[1])
+
+    def test_snapshot_faz_fallback_para_d3_quando_d1_e_d2_sem_registros(self):
+        hoje = datetime.date.today()
+        d1 = hoje - datetime.timedelta(days=1)
+        d2 = hoje - datetime.timedelta(days=2)
+        d3 = hoje - datetime.timedelta(days=3)
+        chamadas = []
+
+        def fake_query(_p, _conn, dax):
+            chamadas.append(dax)
+            if f"DATE({d1.year},{d1.month},{d1.day})" in dax:
+                return [{"registros": 0}]
+            if f"DATE({d2.year},{d2.month},{d2.day})" in dax:
+                return []
+            if f"DATE({d3.year},{d3.month},{d3.day})" in dax:
+                return [{"registros": 1}]
+            return [{"registros": 0}]
+
+        script.query_ssas = fake_query
+        self.assertEqual(script.buscar_snapshot(None), d3)
+        self.assertEqual(len(chamadas), 3)
+        self.assertIn(f"DATE({d3.year},{d3.month},{d3.day})", chamadas[2])
+
+    def test_snapshot_nao_faz_fallback_em_erro_de_consulta(self):
+        hoje = datetime.date.today()
+        d1 = hoje - datetime.timedelta(days=1)
+        chamadas = []
+
+        def fake_query(_p, _conn, dax):
+            chamadas.append(dax)
+            raise RuntimeError("falha de conexao/autenticacao")
+
+        script.query_ssas = fake_query
+        with self.assertRaisesRegex(RuntimeError, "falha de conexao/autenticacao"):
             script.buscar_snapshot(None)
+        # Apenas D-1 foi tentado; erro real não deve disparar fallback.
+        self.assertEqual(len(chamadas), 1)
+        self.assertIn(f"DATE({d1.year},{d1.month},{d1.day})", chamadas[0])
+
+    def test_snapshot_erro_quando_nenhuma_data_tem_dados(self):
+        script.query_ssas = lambda *_args: [{"registros": 0}]
+        with self.assertRaisesRegex(RuntimeError, "Nao foi encontrada uma data valida"):
+            script.buscar_snapshot(None)
+
+    def test_descrever_dia_referencia(self):
+        hoje = datetime.date(2026, 12, 7)
+        self.assertEqual(script.descrever_dia_referencia(datetime.date(2026, 12, 6), hoje), "D-1")
+        self.assertEqual(script.descrever_dia_referencia(datetime.date(2026, 12, 5), hoje), "D-2")
+        self.assertEqual(script.descrever_dia_referencia(datetime.date(2026, 12, 4), hoje), "D-3")
 
 
     def test_mapeamento_muda_automaticamente_para_janeiro_e_novembro(self):

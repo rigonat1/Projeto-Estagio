@@ -113,9 +113,12 @@ class TestCacheLocal(unittest.TestCase):
                 segunda = script.buscar_vendas(
                     None, snap, meses, cache=cache, usar_cache=True
                 )
-                self.assertEqual(len(chamadas), 4)  # apenas Mar foi consultado
+                # Jan/Fev vêm do cache consolidado e o mês parcial (Mar) do
+                # cache genérico da consulta, ambos com a data do snapshot
+                # na chave: nenhuma nova consulta ao SSAS.
+                self.assertEqual(len(chamadas), 3)
                 self.assertEqual(primeira, segunda)
-                self.assertEqual(cache.estatisticas()["chaves"], 2)
+                self.assertEqual(cache.estatisticas()["chaves"], 3)
             finally:
                 script.query_ssas = original_query
                 script.MARCA = original_marca

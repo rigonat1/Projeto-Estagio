@@ -1,4 +1,4 @@
-    # -*- coding: utf-8 -*-
+﻿    # -*- coding: utf-8 -*-
 
 """
     script_extrator_newparts.py  (v3 - DAX, cubos de producao)
@@ -8,12 +8,14 @@
 
     Regras principais:
     1. Usa os nomes de coluna validados no modelo SSAS de producao.
-    2. A posicao de estoque usa DIM_CALENDARIO[DATA] na data exata D-1,
-        com os filtros da marca e da loja. Nao faz fallback silencioso.
+    2. A posicao de estoque prioriza D-1 (dia anterior). Se D-1 nao tiver
+        registros (consulta OK, retorno vazio), tenta D-2, D-3 etc. ate
+        encontrar a primeira data com dados. Erros de conexao/autenticacao/
+        execucao nao disparam fallback. A verificacao usa consulta leve.
     3. Valor e quantidade de estoque usam a mesma consulta e o mesmo snapshot.
     4. A serie historica usa MovimentoVendaMESATUAL nos snapshots mensais;
         os campos JAN-DEZ sao consultados separadamente como valores do ano anterior.
-    5. A comparacao mensal e calculada no snapshot D-1 para o mesmo mes
+    5. A comparacao mensal e calculada no snapshot de referencia selecionado para o mesmo mes
         do ano anterior, sem misturar as duas series.
 
     Uso (CMD, na pasta do script):
@@ -48,12 +50,6 @@ PLANILHA_REFERENCIA = 'Base Barbaresco.xlsx'
 OUT_AUDITORIA = 'auditoria_precos_cotia.csv'
 CACHE_VALIDADE_DIAS = 7     # meses fechados podem ser revalidados semanalmente
 CACHE_VERSAO = 'v2'          # invalida caches da extração anterior e separa a nova fonte/consulta
-TABELA_CATEGORIA = 'DIM_GESTOR_COMPRAS'
-COLUNA_CATEGORIA = 'DS_CATEGORIA'
-CACHE_VERSAO_CATEGORIAS = 'v1'          # separa o mapeamento de categoria das demais chaves
-CACHE_VALIDADE_CATEGORIAS_DIAS = 30     # categoria muda pouco; evita reconsultar o SSAS
-CACHE_VERSAO_LOJAS = 'v1'               # comparativo de estoque/vendas das outras lojas Menil
-CACHE_VALIDADE_LOJAS_DIAS = 1           # o comparativo acompanha o snapshot D-1
 
 
     # ── Conexao (carregador robusto do ADOMD.NET, da skill) ──────────────────────
@@ -615,26 +611,6 @@ def meses_completos(hoje, n):
         return [somar_meses(hoje.year, hoje.month, -k) for k in range(n, 0, -1)]
 
 
-def periodos_vendas_moveis(referencia):
-        """Janela movel de 12 meses completos representada por MovimentoVendaJAN..DEZ.
-
-        Os campos JAN..DEZ guardam o mes mais recente ja fechado de cada mes do
-        calendario. Ex.: com referencia em dez/2026, JAN..NOV apontam para
-        2026 e DEZ aponta para 2025. O mes corrente (parcial) fica no campo
-        MovimentoVendaMESATUAL e nao entra nesta lista.
-        """
-        periodos = []
-        for k in range(12, 0, -1):
-            ano, mes = somar_meses(referencia.year, referencia.month, -k)
-            campo, alias = CAMPOS_VENDA_ANO_ANTERIOR[mes]
-            periodos.append({
-                'mes': f'{ano}-{mes:02d}',
-                'campo': campo,
-                'alias': alias,
-            })
-        return periodos
-
-
 def meses_ultimos_n_incluindo_atual(referencia, n):
         """Ultimos n meses-calendario, incluindo o mes da referencia."""
         return [
@@ -656,54 +632,104 @@ def dax_str(s):
 
     # ── 1) Snapshot de estoque: sempre D-1 ───────────────────────────────────────
 
+def descrever_dia_referencia(data_ref, hoje=None):
+    """Retorna o rotulo relativo da data (D-1, D-2 etc.) em relacao a hoje."""
+    hoje = datetime.date.today() if hoje is None else hoje
+    dias = (hoje - data_ref).days
+    if dias >= 0:
+        return f'D-{dias}'
+    return f'D+{abs(dias)}'
+
+
+MAX_DIAS_FALLBACK_ESTOQUE = 30
+
+
 def buscar_snapshot(P):
     """
-    Seleciona exclusivamente o snapshot da data D-1. Não recua
-    silenciosamente para datas anteriores.
+    Seleciona a data de referencia do estoque com fallback controlado.
+
+    Prioriza D-1 (dia anterior a execucao). Se a consulta executar
+    corretamente e nao houver registros em D-1, tenta D-2, D-3 etc.,
+    em ordem, ate encontrar a primeira data com dados.
+
+    A verificacao usa uma consulta leve no SSAS (apenas contagem de
+    registros no snapshot da data), sem carregar volumes desnecessarios.
+
+    Regras:
+    - So faz fallback quando a consulta executa com sucesso e retorna
+      zero registros para a data verificada.
+    - Erros de conexao, autenticacao ou execucao sao propagados
+      imediatamente, sem tentar datas anteriores.
     """
-    data_ref = datetime.date.today() - datetime.timedelta(days=1)
-    d = f'DATE({data_ref.year},{data_ref.month},{data_ref.day})'
+    hoje = datetime.date.today()
 
-    dax = f"""
+    for dias_atras in range(1, MAX_DIAS_FALLBACK_ESTOQUE + 1):
+        data_ref = hoje - datetime.timedelta(days=dias_atras)
+        rotulo_dia = f'D-{dias_atras}'
+        d = f'DATE({data_ref.year},{data_ref.month},{data_ref.day})'
+
+        # Consulta leve: apenas contagem de registros para a data candidata.
+        dax = f"""
 EVALUATE
-SUMMARIZECOLUMNS(
-    DIM_CALENDARIO[DATA],
-
-    TREATAS({{{d}}}, DIM_CALENDARIO[DATA]),
-    TREATAS({{{dax_str(MARCA)}}}, DIM_MARCA_PRODUTO[DS_MARCA]),
-    TREATAS({{{dax_str(LOJA)}}}, DIM_Empresa[NM_APELIDO]),
-
-    "registros", COUNTROWS(FAT_ESTOQUE_RUPTURA),
-    "qtd", SUM(FAT_ESTOQUE_RUPTURA[EstoqueQuantItem])
+ROW(
+    "registros",
+    CALCULATE(
+        COUNTROWS(FAT_ESTOQUE_RUPTURA),
+        TREATAS({{{d}}}, DIM_CALENDARIO[DATA]),
+        TREATAS({{{dax_str(MARCA)}}}, DIM_MARCA_PRODUTO[DS_MARCA]),
+        TREATAS({{{dax_str(LOJA)}}}, DIM_Empresa[NM_APELIDO])
+    )
 )
 """
 
-    rows = query_ssas(P, CONN_ESTOQUE, dax)
-    row = next(
-        (
-            r for r in rows
-            if r.get('DATA') is not None
-            and para_data(r['DATA']) == data_ref
-            and num(r.get('registros')) > 0
-        ),
-        None
-    )
-
-    if row is None:
-        raise RuntimeError(
-            f'Não foram encontrados registros para {MARCA} / {LOJA} '
-            f'em {data_ref} (D-1). '
-            f'O programa não utilizará uma data anterior como fallback. '
-            f'Verifique a disponibilidade dos dados no SSAS_ESTOQUE.'
+        print(
+            f'[ESTOQUE] Verificando dados em {data_ref:%d/%m/%Y} ({rotulo_dia}) '
+            f'| marca {MARCA} | loja {LOJA}...'
         )
 
-    snap = para_data(row['DATA'])
-    print(
-        f'[ESTOQUE] Data de referência exata: {snap} '
-        f'| marca {MARCA} | loja {LOJA}'
-    )
-    return snap
+        try:
+            rows = query_ssas(P, CONN_ESTOQUE, dax)
+        except Exception:
+            print(
+                f'[ESTOQUE] ERRO ao consultar {data_ref:%d/%m/%Y} ({rotulo_dia}). '
+                'A busca por datas anteriores NAO sera realizada porque a falha '
+                'nao foi ausencia de dados (possivel erro de conexao/autenticacao/execucao).'
+            )
+            raise
 
+        registros = 0
+        if rows:
+            registros = int(num(rows[0].get('registros')))
+
+        if registros <= 0:
+            print(
+                f'[ESTOQUE] Sem registros em {data_ref:%d/%m/%Y} ({rotulo_dia}). '
+                'Tentando data anterior...'
+            )
+            continue
+
+        snap = data_ref
+        print(
+            f'[ESTOQUE] Data selecionada: {snap:%d/%m/%Y} ({rotulo_dia}) '
+            f'| marca {MARCA} | loja {LOJA} | registros={registros}'
+        )
+        if dias_atras > 1:
+            print(
+                f'[ESTOQUE] ATENCAO: D-1 sem dados; fallback aplicado ate {rotulo_dia}. '
+                'Todas as consultas desta execucao usarao essa mesma data.'
+            )
+        else:
+            print('[ESTOQUE] D-1 disponivel. Nenhum fallback foi necessario.')
+        return snap
+
+    data_inicial = hoje - datetime.timedelta(days=1)
+    data_limite = hoje - datetime.timedelta(days=MAX_DIAS_FALLBACK_ESTOQUE)
+    raise RuntimeError(
+        f'Nao foi encontrada uma data valida com registros para {MARCA} / {LOJA}. '
+        f'Foram verificadas as datas de {data_inicial:%d/%m/%Y} (D-1) ate '
+        f'{data_limite:%d/%m/%Y} (D-{MAX_DIAS_FALLBACK_ESTOQUE}). '
+        'Verifique a disponibilidade dos dados no SSAS_ESTOQUE.'
+    )
 
 # ── Resumo geral da filial ───────────────────────────────────────────────────
 def buscar_resumo_filial(P, snap, estoque):
@@ -792,7 +818,8 @@ def buscar_resumo_filial(P, snap, estoque):
 
     # ── 2) Estoque: valor, quantidade, CMV, demanda do motor (mesma consulta) ────
 def buscar_estoque(P, snap):
-        print(f'[ESTOQUE] Posicao {MARCA} / {LOJA} em {snap}...')
+        rot = descrever_dia_referencia(snap)
+        print(f'[ESTOQUE] Posicao {MARCA} / {LOJA} em {snap:%d/%m/%Y} ({rot})...')
         d = f'DATE({snap.year},{snap.month},{snap.day})'
 
         def mdx_marca_filtrada():
@@ -802,7 +829,7 @@ def buscar_estoque(P, snap):
     SUMMARIZECOLUMNS(
         DIM_PRODUTOS[CD_IDFORTBRAS],
         DIM_PRODUTOS[CD_PRODUTO],
-        DIM_PRODUTOS[DS_FAMILIA],
+        DIM_PRODUTOS[DS_AGRUPADOR],
         DIM_CURVA_PRODUTO[CD_CURVA_CONTABIL],
 
         TREATAS({{{d}}}, DIM_CALENDARIO[DATA]),
@@ -830,7 +857,7 @@ def buscar_estoque(P, snap):
     SUMMARIZECOLUMNS(
         DIM_PRODUTOS[CD_IDFORTBRAS],
         DIM_PRODUTOS[CD_PRODUTO],
-        DIM_PRODUTOS[DS_FAMILIA],
+        DIM_PRODUTOS[DS_AGRUPADOR],
         DIM_MARCA_PRODUTO[DS_MARCA],
         DIM_CURVA_PRODUTO[CD_CURVA_CONTABIL],
 
@@ -868,7 +895,7 @@ def buscar_estoque(P, snap):
             if item is None:
                 out[cid] = {
         'cd_produto': txt(r.get('CD_PRODUTO')),
-        'familia': txt(r.get('DS_FAMILIA')),
+        'agrupador': txt(r.get('DS_AGRUPADOR')),
         'curva_contabil': txt(r.get('CD_CURVA_CONTABIL')),
         'vlr': 0.0,
         'qtd': 0.0,
@@ -894,255 +921,13 @@ def buscar_estoque(P, snap):
         return out
 
 
-    # ── 2.1) Categoria do item: DIM_GESTOR_COMPRAS[DS_CATEGORIA] (cache) ────────
-def _categoria_valida(valor):
-        categoria = txt(valor)
-        if not categoria:
-            return ''
-        if categoria.upper() in ('N/A', 'NA', 'N/I', '-1', 'SEM CATEGORIA'):
-            return ''
-        return categoria
-
-
-def _chave_cache_categorias():
-        return (
-            f'categorias_produtos:{CACHE_VERSAO_CATEGORIAS}:'
-            f'{MARCA.lower()}:{LOJA.lower()}:'
-            f'{TABELA_CATEGORIA.lower()}.{COLUNA_CATEGORIA.lower()}'
-        )
-
-
-def _lotes(valores, tamanho=500):
-        for inicio in range(0, len(valores), tamanho):
-            yield valores[inicio:inicio + tamanho]
-
-
-def _consultar_categorias_produtos(P, ids):
-        """Le CD_IDFORTBRAS, ID_GESTOR_COMPRAS e DS_CATEGORIA do DIM_PRODUTOS.
-
-        Consulta apenas a dimensao e somente os IDs que ja vieram do estoque
-        (portanto, ja filtrados por MARCA e LOJA), sem varrer a fato. Roda
-        somente quando o cache de categorias estiver vazio ou vencido.
-        """
-        acumulado = {}
-        for lote in _lotes(ids):
-            lista = ','.join(dax_str(i) for i in lote)
-            dax = f"""
-    EVALUATE
-    SUMMARIZECOLUMNS(
-        DIM_PRODUTOS[CD_IDFORTBRAS],
-        DIM_PRODUTOS[ID_GESTOR_COMPRAS],
-        DIM_PRODUTOS[DS_CATEGORIA],
-        TREATAS({{{lista}}}, DIM_PRODUTOS[CD_IDFORTBRAS]),
-        "linhas", COUNTROWS(DIM_PRODUTOS)
-    )"""
-            for r in query_ssas(P, CONN_ESTOQUE, dax):
-                cid = txt(r.get('CD_IDFORTBRAS'))
-                if not cid:
-                    continue
-                peso = num(r.get('linhas'), 1.0)
-                if peso <= 0:
-                    peso = 1.0
-                atual = acumulado.get(cid)
-                if atual is None or peso > atual[0]:
-                    acumulado[cid] = (
-                        peso,
-                        txt(r.get('ID_GESTOR_COMPRAS')),
-                        txt(r.get('DS_CATEGORIA')),
-                    )
-        return acumulado
-
-
-def _consultar_categorias_gestor(P):
-        """Le o de-para ID_GESTOR_COMPRAS -> DS_CATEGORIA da dimensao de compras."""
-        dax = f"""
-    EVALUATE
-    SUMMARIZECOLUMNS(
-        {TABELA_CATEGORIA}[ID_GESTOR_COMPRAS],
-        {TABELA_CATEGORIA}[{COLUNA_CATEGORIA}],
-        "linhas", COUNTROWS({TABELA_CATEGORIA})
-    )"""
-        mapa = {}
-        for r in query_ssas(P, CONN_ESTOQUE, dax):
-            gestor = txt(r.get('ID_GESTOR_COMPRAS'))
-            categoria = txt(r.get(COLUNA_CATEGORIA))
-            if not gestor or not categoria:
-                continue
-            peso = num(r.get('linhas'), 1.0)
-            if peso <= 0:
-                peso = 1.0
-            atual = mapa.get(gestor)
-            if atual is None or peso > atual[0]:
-                mapa[gestor] = (peso, categoria)
-        return {
-            gestor: categoria
-            for gestor, (_, categoria) in mapa.items()
-        }
-
-
-def _montar_categorias(P, ids):
-        produtos = _consultar_categorias_produtos(P, ids)
-        gestores = _consultar_categorias_gestor(P)
-        categorias = {}
-        for cid in ids:
-            info = produtos.get(cid)
-            categoria = ''
-            if info:
-                _, gestor, categoria_produto = info
-                categoria = gestores.get(gestor, '')
-                if not _categoria_valida(categoria):
-                    categoria = categoria_produto
-            categorias[cid] = (
-                categoria if _categoria_valida(categoria) else 'Sem categoria'
-            )
-        return categorias
-
-
-def buscar_categorias(P, ids, cache=None, usar_cache=True, forcar_atualizacao=False):
-        """Retorna {CD_IDFORTBRAS: DS_CATEGORIA} para os itens do estoque.
-
-        Prioriza ``DIM_GESTOR_COMPRAS[DS_CATEGORIA]`` (via ID_GESTOR_COMPRAS) e
-        usa ``DIM_PRODUTOS[DS_CATEGORIA]`` como contingencia quando o gestor nao
-        possui categoria valida. O resultado fica no SQLite por 30 dias, evitando
-        reconsultar o SSAS a cada execucao e sem adicionar peso a busca de estoque.
-
-        Quando o cache existe mas nao cobre todos os IDs atuais (produtos que
-        entraram no estoque depois), apenas os IDs ausentes sao consultados e o
-        resultado e mesclado ao cache, em vez de refazer o mapeamento inteiro.
-        """
-        ids_ordenados = sorted({txt(i) for i in (ids or []) if txt(i)})
-        if not ids_ordenados:
-            return {}
-
-        chave = _chave_cache_categorias()
-        usando_cache = bool(usar_cache and cache is not None)
-        dados_cache = {}
-
-        if usando_cache and not forcar_atualizacao:
-            dados = cache.obter(
-                chave,
-                validade_dias=CACHE_VALIDADE_CATEGORIAS_DIAS,
-            )
-            if isinstance(dados, dict) and dados:
-                dados_cache = {
-                    txt(cid): txt(categoria)
-                    for cid, categoria in dados.items()
-                    if txt(cid)
-                }
-                faltantes = [
-                    cid for cid in ids_ordenados
-                    if cid not in dados_cache
-                ]
-                if not faltantes:
-                    print(
-                        f'[CATEGORIAS] Cache SQLite: {len(ids_ordenados)} item(ns) '
-                        f'reutilizados (validade {CACHE_VALIDADE_CATEGORIAS_DIAS} dias).'
-                    )
-                    return {
-                        cid: dados_cache[cid]
-                        for cid in ids_ordenados
-                    }
-                print(
-                    f'[CATEGORIAS] Cache incompleto: {len(faltantes)} item(ns) novo(s). '
-                    'Consultando somente os ausentes...'
-                )
-                alvo = faltantes
-            else:
-                alvo = ids_ordenados
-        else:
-            alvo = ids_ordenados
-
-        print(
-            f'[CATEGORIAS] Consultando {TABELA_CATEGORIA}[{COLUNA_CATEGORIA}] '
-            f'para {len(alvo)} item(ns)...'
-        )
-        try:
-            novas = _montar_categorias(P, alvo)
-        except Exception as e:
-            print(
-                '[CATEGORIAS] Aviso: nao foi possivel mapear a categoria. '
-                f'O dashboard seguira com "Sem categoria". Detalhe: {str(e)[:240]}'
-            )
-            if not dados_cache:
-                return {}
-            return {
-                cid: dados_cache.get(cid, 'Sem categoria')
-                for cid in ids_ordenados
-            }
-
-        categorias = dict(dados_cache)
-        categorias.update(novas)
-
-        if usando_cache:
-            cache.salvar(chave, categorias)
-            print(
-                f'[CATEGORIAS] Cache SQLite atualizado: {len(categorias)} item(ns).'
-            )
-        mapeados = sum(
-            1 for cid in ids_ordenados
-            if categorias.get(cid, 'Sem categoria') != 'Sem categoria'
-        )
-        print(
-            f'[CATEGORIAS] Mapeamento concluido: {mapeados} item(ns) com categoria; '
-            f'{len(ids_ordenados) - mapeados} sem categoria.'
-        )
-        return {
-            cid: categorias.get(cid, 'Sem categoria')
-            for cid in ids_ordenados
-        }
-
-
-def buscar_estoque_outras_lojas_menil(
-        P,
-        snap,
-        ids_interesse=None,
-        cache=None,
-        usar_cache=True,
-        forcar_atualizacao=False,
-):
-        """Consulta estoque, CMV, curva e vendas do Newparts nas demais lojas Menil.
+def buscar_estoque_outras_lojas_menil(P, snap):
+        """Consulta estoque, CMV e curva do Newparts nas demais lojas Menil.
 
         A consulta é independente do escopo Menil.Cotia e usa o mesmo snapshot
-        D-1. O resultado é indexado pelo CD_IDFORTBRAS para ser incorporado
+        de referencia selecionado (D-1 com fallback). O resultado e indexado pelo CD_IDFORTBRAS para ser incorporado
         aos itens de Cotia. A ausência de registro não é tratada como venda zero.
-
-        O histórico de vendas usa os campos MovimentoVendaJAN..DEZ (janela
-        móvel de 12 meses completos) e MovimentoVendaMESATUAL (mês parcial).
         """
-        usando_cache = bool(usar_cache and cache is not None)
-        chave_cache = (
-            f'lojas_menil:{CACHE_VERSAO_LOJAS}:{MARCA.casefold()}:'
-            f'{LOJA.casefold()}:{snap.isoformat()}'
-        )
-        if usando_cache and not forcar_atualizacao:
-            dados_cache = cache.obter(
-                chave_cache,
-                validade_dias=CACHE_VALIDADE_LOJAS_DIAS,
-            )
-            if dados_cache is not None:
-                print(
-                    f'[LOJAS MENIL] Cache SQLite: {len(dados_cache)} item(ns) '
-                    f'reutilizados no snapshot {snap:%d/%m/%Y} '
-                    f'(validade {CACHE_VALIDADE_LOJAS_DIAS} dia(s)).'
-                )
-                return dados_cache
-
-        periodos = periodos_vendas_moveis(snap)
-        expressoes_venda = ',\n    '.join(
-            f'"{p["alias"]}", SUM(FAT_ESTOQUE_RUPTURA[{p["campo"]}])'
-            for p in periodos
-        )
-
-        # Limita a consulta aos IDs que realmente existem no escopo de Cotia.
-        # Sem isso, o comparativo devolve lojas/produtos sem uso no dashboard.
-        filtro_ids = ''
-        ids = sorted({txt(i) for i in (ids_interesse or []) if txt(i)})
-        if ids:
-            valores_ids = ','.join(dax_str(i) for i in ids)
-            filtro_ids = (
-                f'TREATAS({{{valores_ids}}}, DIM_PRODUTOS[CD_IDFORTBRAS]),'
-            )
-
         d = f'DATE({snap.year},{snap.month},{snap.day})'
         dax = f"""
 EVALUATE
@@ -1152,7 +937,6 @@ SUMMARIZECOLUMNS(
     DIM_PRODUTOS[CD_PRODUTO],
     DIM_CURVA_PRODUTO[CD_CURVA_CONTABIL],
 
-    {filtro_ids}
     TREATAS({{{d}}}, DIM_CALENDARIO[DATA]),
     TREATAS({{{dax_str(MARCA)}}}, DIM_MARCA_PRODUTO[DS_MARCA]),
     FILTER(
@@ -1162,9 +946,7 @@ SUMMARIZECOLUMNS(
 
     "vlr",   SUM(FAT_ESTOQUE_RUPTURA[Vlr_Estoque]),
     "qtd",   SUM(FAT_ESTOQUE_RUPTURA[EstoqueQuantItem]),
-    "cmv3m", SUM(FAT_ESTOQUE_RUPTURA[CMV_FINAL]),
-    {expressoes_venda},
-    "v_mes_atual", SUM(FAT_ESTOQUE_RUPTURA[MovimentoVendaMESATUAL])
+    "cmv3m", SUM(FAT_ESTOQUE_RUPTURA[CMV_FINAL])
 )
 """
         rows = query_ssas(P, CONN_ESTOQUE, dax)
@@ -1189,15 +971,10 @@ SUMMARIZECOLUMNS(
                 'estoqueRS': 0.0,
                 'cmvMensal': 0.0,
                 'curva': txt(r.get('CD_CURVA_CONTABIL')) or '—',
-                'vendasCampos': {p['alias']: 0.0 for p in periodos},
-                'vendaMesAtual': 0.0,
             })
             item['estoque'] += num(r.get('qtd'))
             item['estoqueRS'] += num(r.get('vlr'))
             item['cmvMensal'] += num(r.get('cmv3m'))
-            for p in periodos:
-                item['vendasCampos'][p['alias']] += num(r.get(p['alias']))
-            item['vendaMesAtual'] += num(r.get('v_mes_atual'))
             curva = txt(r.get('CD_CURVA_CONTABIL'))
             if curva and item['curva'] in ('', '—'):
                 item['curva'] = curva
@@ -1205,31 +982,10 @@ SUMMARIZECOLUMNS(
         for (cid, _loja), item in acumulado.items():
             estoque_rs = item['estoqueRS']
             cmv = item['cmvMensal']
-            vendas_mensais = [
-                int(round(item['vendasCampos'][p['alias']]))
-                for p in periodos
-            ]
-            ultima_venda = next(
-                (
-                    p['mes']
-                    for p, qtd in zip(reversed(periodos), reversed(vendas_mensais))
-                    if qtd > 0
-                ),
-                None,
-            )
             item['estoque'] = int(round(item['estoque']))
             item['estoqueRS'] = round(estoque_rs, 2)
             item['cmvMensal'] = round(cmv, 2)
             item['giro'] = round(cmv / estoque_rs, 2) if estoque_rs > 0 else 0.0
-            item['vendasMensais'] = vendas_mensais
-            item['vendas12m'] = sum(vendas_mensais)
-            item['vendas3m'] = sum(vendas_mensais[-3:])
-            item['vendasMediaMensal12m'] = round(item['vendas12m'] / 12, 2)
-            item['mesesComVenda'] = sum(1 for qtd in vendas_mensais if qtd > 0)
-            item['ultimaVenda'] = ultima_venda
-            item['vendasMesAtual'] = int(round(item['vendaMesAtual']))
-            item.pop('vendasCampos', None)
-            item.pop('vendaMesAtual', None)
             por_item.setdefault(cid, []).append(item)
 
         for cid in por_item:
@@ -1240,12 +996,6 @@ SUMMARIZECOLUMNS(
             f'[LOJAS MENIL] Comparativo consultado no snapshot {snap}: '
             f'{qtd_lojas} lojas além de {LOJA}; {len(por_item)} itens com dados.'
         )
-
-        if usando_cache:
-            cache.salvar(chave_cache, por_item)
-            print(
-                f'[LOJAS MENIL] Cache SQLite atualizado: {len(por_item)} item(ns).'
-            )
         return por_item
 
 
@@ -1687,7 +1437,7 @@ CAMPOS_VENDA_ANO_ANTERIOR = {
 
 
 def buscar_totais_vendas_snapshot(P, snap, meses_historico=None):
-    """Consulta no snapshot D-1 apenas os campos dos meses relevantes.
+    """Consulta no snapshot de referencia (D-1 com fallback) apenas os campos dos meses relevantes.
 
     Por padrão, considera os três últimos meses completos e o mês parcial do
     snapshot. Isso evita somar os 12 campos JAN-DEZ quando o dashboard trabalha
@@ -1696,7 +1446,6 @@ def buscar_totais_vendas_snapshot(P, snap, meses_historico=None):
     if meses_historico is None:
         meses_historico = meses_completos(snap, N_MESES)
 
-    periodos_completos = {(ano, mes) for ano, mes in meses_historico}
     periodos = list(meses_historico)
     mes_atual = (snap.year, snap.month)
     if mes_atual not in periodos:
@@ -1745,15 +1494,11 @@ SUMMARIZECOLUMNS(
 
     vendas_ano_anterior = [
         {
-            # Apenas os meses completos entram nesta série. O mês corrente do
-            # snapshot usa MovimentoVendaMESATUAL e o campo JAN..DEZ equivalente
-            # representa o mesmo mês do ano anterior (usado na comparação).
-            'mes': f'{ano}-{mes:02d}',
+            'mes': f'{ano - 1}-{mes:02d}',
             'campo': campo,
             'vendas': valor(alias),
         }
         for ano, mes, campo, alias in campos_periodo
-        if (ano, mes) in periodos_completos
     ]
 
     vendas_mes_atual = valor('v_mes_atual')
@@ -1797,7 +1542,7 @@ SUMMARIZECOLUMNS(
 
 
 def imprimir_resumo_vendas_snapshot(resumo):
-    print('\n========== VENDAS MENSAIS DA JANELA MÓVEL (SNAPSHOT D-1) ==========')
+    print(f'\n========== VENDAS MENSAIS DA JANELA MOVEL (SNAPSHOT {descrever_dia_referencia(datetime.date.fromisoformat(resumo["data_referencia"]))}) ==========')
     print(
         f"Data de referência: {resumo['data_referencia']} | "
         f"Marca: {resumo['marca']} | Loja: {resumo['loja']}"
@@ -1982,7 +1727,7 @@ def imprimir_consulta_produto(P, snap, cd_produto, periodos, vendas_por_produto)
 
 
 def contar_itens_por_curva(P, snap):
-    """Conta produtos por curva na data D-1, inclusive com estoque zero/negativo.
+    """Conta produtos por curva na data de referencia selecionada (D-1 com fallback), inclusive com estoque zero/negativo.
 
     A planilha de referência conta os códigos de produto presentes no recorte
     de data, loja e marca; não filtra pela quantidade em estoque. Por isso a
@@ -2165,33 +1910,8 @@ def main():
         mes_atual = (snap.year, snap.month)
 
         estoque = buscar_estoque(P, snap)
-
-        # Cache SQLite compartilhado: vendas mensais fechadas e categorias.
-        cache = CacheLocal(validade_dias=CACHE_VALIDADE_DIAS) if usar_cache else None
-        if forcar_atualizacao_cache:
-            print(
-                '[CACHE] --atualizar-cache informado: meses fechados e categorias '
-                'serão consultados novamente.'
-            )
-
-        # A categoria usa somente os IDs já filtrados por MARCA e LOJA no estoque.
-        categorias = buscar_categorias(
-            P,
-            estoque.keys(),
-            cache=cache,
-            usar_cache=usar_cache,
-            forcar_atualizacao=forcar_atualizacao_cache,
-        )
-
         try:
-            lojas_menil_por_id = buscar_estoque_outras_lojas_menil(
-                P,
-                snap,
-                ids_interesse=estoque.keys(),
-                cache=cache,
-                usar_cache=usar_cache,
-                forcar_atualizacao=forcar_atualizacao_cache,
-            )
+            lojas_menil_por_id = buscar_estoque_outras_lojas_menil(P, snap)
             comparativo_lojas_consultado = True
         except Exception as exc:
             # Consulta complementar não deve impedir a geração da base de Cotia.
@@ -2259,6 +1979,10 @@ def main():
         # Série histórica móvel: usa MovimentoVendaMESATUAL em cada snapshot mensal.
         # Assim, cada período rotulado YYYY-MM usa a movimentação real daquele mês,
         # e não o campo JAN-DEZ que se refere ao ano anterior.
+        cache = CacheLocal(validade_dias=CACHE_VALIDADE_DIAS) if usar_cache else None
+        if forcar_atualizacao_cache:
+            print('[CACHE] --atualizar-cache informado: meses fechados serão consultados novamente.')
+
         vendas, vendas_por_produto = buscar_vendas(
             P, snap, meses, cache=cache, usar_cache=usar_cache,
             forcar_atualizacao=forcar_atualizacao_cache
@@ -2273,7 +1997,7 @@ def main():
 
         print(f'\n========== VENDAS TOTAIS: {N_MESES} MESES COMPLETOS + PARCIAL ==========')
         print(f'Escopo: marca {MARCA} | loja {LOJA}')
-        print(f'Data final da série: {snap:%d/%m/%Y} (D-1)')
+        print(f'Data final da serie: {snap:%d/%m/%Y} ({descrever_dia_referencia(snap)})')
         print(
             '"vendas": null indica ausência de dados confirmados para o período, '
             'não zero confirmado.'
@@ -2282,7 +2006,7 @@ def main():
         print('=======================================================================\n')
 
         # Conferência equivalente à planilha: soma dos campos JAN-DEZ e
-        # MESATUAL dentro de um único snapshot exato de D-1.
+        # MESATUAL dentro de um unico snapshot de referencia selecionado (D-1 com fallback).
         resumo_vendas_d1 = buscar_totais_vendas_snapshot(P, snap, meses)
         imprimir_resumo_vendas_snapshot(resumo_vendas_d1)
 
@@ -2449,13 +2173,11 @@ def main():
                 'idFortbras': cid,
                 'nome': txt(ds_produto.get(e['cd_produto']))
                     or f'Produto {e["cd_produto"] or cid}',
-                'cat': e['familia'] or 'Sem família',
-                'categoria': categorias.get(cid) or 'Sem categoria',
+                'cat': e['agrupador'] or 'Sem agrupador',
                 'marca': MARCA,
                 'bandeira': 'Menil',
                 'abc': 'B',
                 'curvaReg': e['curva_contabil'],
-                'diasEstoque': round(e['dias_estoque']),
                 'diasEstoque': round(e['dias_estoque']),
                 'regional': 'Varejo.Menil',
                 'loja': LOJA,
@@ -2634,27 +2356,8 @@ def main():
                     'ids_consultados_no_fallback': len(ids_fallback_preco),
                     'relatorio': OUT_AUDITORIA,
                 },
-                'categorias': {
-                    'fonte': f'{TABELA_CATEGORIA}[{COLUNA_CATEGORIA}]',
-                    'contingencia': (
-                        'DIM_PRODUTOS[DS_CATEGORIA] quando o gestor de compras '
-                        'não possui categoria válida'
-                    ),
-                    'cache_sqlite': bool(usar_cache),
-                    'validade_dias': CACHE_VALIDADE_CATEGORIAS_DIAS,
-                    'itens_mapeados': sum(
-                        1 for c in categorias.values()
-                        if c != 'Sem categoria'
-                    ),
-                    'itens_sem_categoria': sum(
-                        1 for c in categorias.values()
-                        if c == 'Sem categoria'
-                    ),
-                },
                 'fonte': (
                     'Estoque: SSAS_ESTOQUE / FAT_ESTOQUE_RUPTURA. '
-                    'Categoria: DIM_GESTOR_COMPRAS[DS_CATEGORIA], com contingência '
-                    'DIM_PRODUTOS[DS_CATEGORIA]. '
                     'Vendas: SSAS_VENDAS preferencialmente, com fallback para '
                     'SSAS_ESTOQUE quando o modelo de vendas não aceitar os campos '
                     'validados do extrator.'
@@ -2669,28 +2372,13 @@ def main():
                     'consultado': comparativo_lojas_consultado,
                     'loja_base': LOJA,
                     'criterio': 'outras lojas com NM_APELIDO contendo Menil',
-                    'indicadores': [
-                        'EstoqueQuantItem',
-                        'CMV_FINAL',
-                        'CD_CURVA_CONTABIL',
-                        'MovimentoVendaJAN..DEZ',
-                        'MovimentoVendaMESATUAL',
-                    ],
-                    'meses_vendas': [
-                        p['mes'] for p in periodos_vendas_moveis(snap)
-                    ],
-                    'mes_vendas_atual': snap.strftime('%Y-%m'),
-                    'regra_vendas': (
-                        'janela movel de 12 meses completos representada pelos '
-                        'campos MovimentoVendaJAN..DEZ; o mes do snapshot usa '
-                        'MovimentoVendaMESATUAL e e tratado como parcial'
-                    ),
-                    'cache_sqlite': bool(usar_cache),
-                    'validade_dias': CACHE_VALIDADE_LOJAS_DIAS,
+                    'indicadores': ['EstoqueQuantItem', 'CMV_FINAL', 'CD_CURVA_CONTABIL'],
                 },
                 'data_geracao': datetime.datetime.now().strftime(
                     '%d/%m/%Y %H:%M'
                 ),
+                'data_referencia_rotulo': descrever_dia_referencia(snap),
+                'data_referencia_dias_atras': (datetime.date.today() - snap).days,
                 'data_posicao_estoque': snap.strftime(
                     '%d/%m/%Y'
                 ),
@@ -2703,6 +2391,7 @@ def main():
                     resumo_vendas_d1['vendas_mensais_ano_anterior']
                 ),
                 'vendas_mes_atual_snapshot_d1': resumo_vendas_d1['vendas_mes_atual'],
+                'data_referencia_snapshot': resumo_vendas_d1['data_referencia'],
                 'comparacao_mes_atual_ano_anterior': resumo_vendas_d1['comparacao'],
                 'mes_parcial': (
                     f'{mes_atual[0]}-{mes_atual[1]:02d}'

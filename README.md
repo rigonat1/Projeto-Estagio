@@ -47,7 +47,7 @@ PROJETO_ESTAGIOV2/
 ├── .gitignore
 ├── README.md
 ├── script_extrator_newparts_v3.py
-├── cache_local.py           # cache SQLite local das vendas mensais
+├── cache_local.py           # cache SQLite local (consultas, vendas e categorias)
 ├── config_local.py          # configuração local; não versionar
 ├── cache/                   # banco SQLite gerado automaticamente; não versionar
 └── dados_newparts.js        # saída gerada; não versionar
@@ -101,23 +101,27 @@ Não coloque senhas, tokens, nomes de servidores internos ou outras informaçõe
 7. Verifique se o arquivo `dados_newparts.js` foi gerado/atualizado no local esperado pelo dashboard.
 8. Abra o dashboard HTML localmente, conforme a configuração do projeto, para visualizar os dados.
 
-### Cache local das vendas
+### Cache local (SQLite)
 
-O extrator utiliza `cache_local.py`, baseado em SQLite (biblioteca padrão do Python), para guardar os resultados consolidados dos meses completos. O arquivo é criado automaticamente em `cache/newparts_cache.sqlite3`, ao lado dos scripts. Não é necessário instalar ou configurar outro servidor.
+O extrator utiliza `cache_local.py`, baseado em SQLite (biblioteca padrão do Python), para guardar **todas as consultas feitas ao SSAS**. O arquivo é criado automaticamente em `cache/newparts_cache.sqlite3`, ao lado dos scripts. Não é necessário instalar ou configurar outro servidor.
 
-- Na primeira execução, os três meses completos são consultados individualmente no SSAS e salvos no cache. Cada consulta retorna somente o último snapshot por produto dentro daquele mês.
-- Nas execuções seguintes, meses completos com cache válido são lidos localmente, sem nova consulta ao SSAS.
-- O mês do snapshot (parcial/corrente) sempre é consultado no SSAS e não é armazenado no cache.
-- A validade padrão do cache é de 7 dias. Após esse prazo, o mês volta a ser consultado e o cache é atualizado.
-- A chave inclui versão da regra, marca, loja e mês. Ao alterar a regra de consolidação, incremente `CACHE_VERSAO` no extrator para invalidar os resultados anteriores.
+Como o cache funciona:
+
+- **Consultas de estoque e posição:** snapshot D-1, posição da marca, resumo da filial, contagens de itens, itens por curva, descrição dos produtos, preço de fallback, totais de venda do snapshot e detalhes de item são gravados no SQLite.
+- **Chave por consulta:** a chave do cache é derivada do próprio DAX, que já contém a data do snapshot. Por isso, uma nova posição D-1 gera automaticamente uma nova consulta; repetir a execução no mesmo snapshot lê o resultado local, sem tocar o banco de produção.
+- **Validade:** as consultas gerais valem por 1 dia (`CACHE_VALIDADE_CONSULTAS_DIAS`), os meses fechados por 7 dias (`CACHE_VALIDADE_DIAS`), as categorias por 30 dias (`CACHE_VALIDADE_CATEGORIAS_DIAS`) e o comparativo das outras lojas por 1 dia (`CACHE_VALIDADE_LOJAS_DIAS`).
+- **Mês parcial do snapshot:** também é gravado no cache, usando a data final do período na chave. O mês fechado continua usando o cache consolidado por mês.
+- **Retenção:** entradas com mais de 90 dias (`CACHE_RETENCAO_DIAS`) são removidas no início da execução para o arquivo SQLite não crescer indefinidamente.
+- **Falha no cache:** se o SQLite não puder ser lido ou gravado, a execução continua normalmente consultando o SSAS.
+- **Versão:** ao alterar a regra de uma consulta, incremente a constante de versão correspondente (`CACHE_VERSAO`, `CACHE_VERSAO_CONSULTAS`, `CACHE_VERSAO_CATEGORIAS`, `CACHE_VERSAO_LOJAS`) para invalidar os resultados anteriores.
 
 Opções de execução:
 
 ```powershell
-# Execução normal: utiliza cache válido e salva meses completos ausentes/vencidos
+# Execução normal: usa o cache válido e grava apenas o que faltar/vencer
 python .\script_extrator_newparts_v3.py
 
-# Força nova consulta dos meses completos e substitui o cache
+# Força nova consulta ao SSAS e substitui o cache (todas as chaves)
 python .\script_extrator_newparts_v3.py --atualizar-cache
 
 # Não lê nem grava o cache nesta execução
@@ -127,11 +131,13 @@ python .\script_extrator_newparts_v3.py --sem-cache
 python .\script_extrator_newparts_v3.py --item AP100001 --atualizar-cache
 ```
 
+Use `--atualizar-cache` quando o SSAS reprocessar a posição D-1 depois de uma execução já feita no mesmo dia; caso contrário, a segunda execução reutiliza o resultado gravado.
+
 O cache contém dados operacionais extraídos do SSAS; mantenha a pasta `cache/` local e fora de repositórios compartilhados.
 
 ### Categoria do item (filtro do dashboard)
 
-O dashboard possui um filtro **Categoria**, separado do seletor **Família em foco** (que continua usando `DIM_PRODUTOS[DS_FAMILIA]`). A categoria de cada item vem de `DIM_GESTOR_COMPRAS[DS_CATEGORIA]`, ligada pelo `ID_GESTOR_COMPRAS` do produto:
+O dashboard possui um filtro **Categoria**, separado do seletor **Agrupador em foco** (que usa `DIM_PRODUTOS[DS_AGRUPADOR]`). A categoria de cada item vem de `DIM_GESTOR_COMPRAS[DS_CATEGORIA]`, ligada pelo `ID_GESTOR_COMPRAS` do produto:
 
 - A consulta usa apenas os IDs Fortbras já retornados pela busca de estoque (portanto, já filtrados por `MARCA` e `LOJA`), sem varrer a fato novamente.
 - Quando o gestor de compras não possui categoria válida (`N/A`, `-1`, vazio), o extrator usa `DIM_PRODUTOS[DS_CATEGORIA]` como contingência; se ambas falharem, o item aparece como `Sem categoria`.

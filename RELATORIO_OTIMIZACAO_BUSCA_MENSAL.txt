@@ -30,12 +30,24 @@ OTIMIZACAO DA BUSCA MENSAL - PROJETO ESTAGIOV2
 5. CACHE
 - CACHE_VERSAO foi alterada para v2 para não reutilizar resultados gravados
   pelo fluxo anterior.
-- Na primeira execução, os três meses completos serão consultados novamente.
-- Nas execuções seguintes, o cache dos meses completos continua valendo por
-  7 dias; o mês corrente é sempre consultado novamente.
+- Todas as consultas ao SSAS (snapshot, estoque, resumo, contagens, itens por
+  curva, descrição, fallback de preço, totais de venda do D-1 e detalhe de item)
+  agora são gravadas no SQLite local.
+- A chave do cache é gerada a partir do próprio DAX, que já contém a data do
+  snapshot D-1. Uma nova posição gera automaticamente uma nova consulta;
+  repetir a execução no mesmo snapshot lê o cache e não toca o banco de produção.
+- Na primeira execução de um novo snapshot, as consultas são feitas no SSAS;
+  nas seguintes, dentro da validade (1 dia para as consultas gerais), são lidas
+  do SQLite.
+- Os meses completos continuam com cache consolidado por mês, válido por 7 dias.
+  O mês parcial do snapshot também é cacheado, com a data final na chave.
+- Categorias valem 30 dias e o comparativo das outras lojas vale 1 dia.
+- Entradas com mais de 90 dias são removidas automaticamente (CACHE_RETENCAO_DIAS).
+- --atualizar-cache força todas as consultas novamente; --sem-cache desativa o cache.
 
-6. TESTES E LIMITAÇÃO
-- Validação local: 25 testes automatizados aprovados (incluindo pricing em duas fontes).
+6. TESTES
+- Validação local: 43 testes automatizados aprovados (incluindo pricing em duas
+  fontes e o novo cache de consultas).
 - Compilação Python: aprovada.
 - A conexão real ao SSAS e a execução da consulta DAX precisam ser verificadas
   em uma máquina Windows com ADOMD.NET e acesso à rede corporativa.
@@ -43,3 +55,5 @@ OTIMIZACAO DA BUSCA MENSAL - PROJETO ESTAGIOV2
     [VENDAS] Fonte das consultas: SSAS_VENDAS.
   Se aparecer a mensagem de fallback, envie a estrutura/campos do cubo
   SSAS_VENDAS para ajustar o DAX específico desse modelo.
+- Para confirmar o cache, rode duas vezes no mesmo dia e verifique as mensagens
+  "[CACHE] ... carregada(s) do SQLite (sem consultar o SSAS)".

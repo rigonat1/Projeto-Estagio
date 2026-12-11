@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
@@ -436,7 +436,7 @@ tbody tr:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;backg
       <span class="path" id="tbPath">/ Estoque, risco e acompanhamento — NewParts</span>
       <span class="sp"></span>
       <div class="store-chip" title="Escopo desta análise"><span class="store-dot"></span><span><small>LOJA</small><b>Menil.Cotia</b></span></div>
-      <label class="family-control" for="fFamiliaGlobal"><span>FAMÍLIA EM FOCO</span><select class="sel" id="fFamiliaGlobal"><option value="">Todas as famílias</option></select></label>
+      <label class="family-control" for="fFamiliaGlobal"><span>AGRUPADOR EM FOCO</span><select class="sel" id="fFamiliaGlobal"><option value="">Todos os agrupadores</option></select></label>
       <button class="tb-btn" id="btnExportar" style="display:none" onclick="exportarInput()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>Exportar aprovados</button>
     </div>
     <div class="content" id="view"></div>
@@ -493,11 +493,11 @@ tbody tr:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;backg
 /* ============================================================
    FORMATADORES
    ============================================================ */
-const BRL=n=>'R$ '+n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-const BRLk=n=>n>=1000?'R$ '+(n/1000).toFixed(0)+' mil':'R$ '+Math.round(n);
-const INT=n=>Math.round(n).toLocaleString('pt-BR');
-const N1=n=>n.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
-const PCT=n=>(n>=0?'+':'−')+Math.abs(n*100).toFixed(1).replace('.',',')+'%';
+const BRL=n=>'R$ '+Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const INT=n=>Math.round(Number(n)||0).toLocaleString('pt-BR');
+const N2=n=>Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const PCTn=n=>Number((Number(n)||0)*100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%';
+const PCT=n=>(n>=0?'+':'−')+PCTn(Math.abs(n));
 
 /* ============================================================
    CONFIGURAÇÕES DO MOTOR (editáveis · item 11)
@@ -686,7 +686,7 @@ function indexarCategorias(){
 indexarCategorias();
 
 // Escopo operacional: esta versão trabalha exclusivamente com Menil.Cotia.
-// A família selecionada limita as telas de análise sem alterar a base carregada.
+// O agrupador selecionado limita as telas de análise sem alterar a base carregada.
 let familiaFoco='';
 try{
   const familiaSalva=localStorage.getItem('gnp_op_familia')||'';
@@ -697,7 +697,7 @@ function configurarSeletorFamilia(){
   const sel=document.getElementById('fFamiliaGlobal');
   if(!sel)return;
   const cats=[...new Set(ITEMS.map(it=>it.cat).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
-  sel.innerHTML='<option value="">Todas as famílias</option>'+cats.map(c=>`<option value="${c.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}">${c}</option>`).join('');
+  sel.innerHTML='<option value="">Todos os agrupadores</option>'+cats.map(c=>`<option value="${c.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}">${c}</option>`).join('');
   sel.value=familiaFoco;
   sel.onchange=()=>{
     familiaFoco=sel.value;
@@ -706,7 +706,7 @@ function configurarSeletorFamilia(){
     fAcomp={busca:'',tipo:'',resultado:'',categoria:''};
     closeDrawer();
     render();
-    toast(familiaFoco?`Família em foco: ${familiaFoco}`:'Exibindo todas as famílias','ok');
+    toast(familiaFoco?`Agrupador em foco: ${familiaFoco}`:'Exibindo todos os agrupadores','ok');
   };
 }
 function escopoResumo(){
@@ -714,7 +714,7 @@ function escopoResumo(){
   const metaDados=(typeof RAW_NEWPARTS!=='undefined'&&RAW_NEWPARTS.meta)?RAW_NEWPARTS.meta:{};
   const posicao=metaDados.data_posicao_estoque||'não informada';
   const geracao=metaDados.data_geracao||'não informada';
-  return `<div class="scope-banner"><div class="scope-copy"><span class="scope-eyebrow">ESCOPO OPERACIONAL</span><strong>Menil.Cotia · NewParts</strong><p>${familiaFoco?`Análise concentrada na família <b>${familiaFoco}</b>.`:'Selecione uma família no topo para concentrar a análise em um único grupo.'}</p><small class="scope-meta">Última posição de estoque: ${posicao} · Dados gerados em: ${geracao}</small></div><div class="scope-count"><b>${INT(qtd)}</b><span>SKUs no escopo</span></div></div>`;
+  return `<div class="scope-banner"><div class="scope-copy"><span class="scope-eyebrow">ESCOPO OPERACIONAL</span><strong>Menil.Cotia · NewParts</strong><p>${familiaFoco?`Análise concentrada no agrupador <b>${familiaFoco}</b>.`:'Selecione um agrupador no topo para concentrar a análise em um único grupo.'}</p><small class="scope-meta">Última posição de estoque: ${posicao} · Dados gerados em: ${geracao}</small></div><div class="scope-count"><b>${INT(qtd)}</b><span>SKUs no escopo</span></div></div>`;
 }
 
 // Indicador visual no rodapé da sidebar: deixa explícito se o dashboard está
@@ -774,7 +774,7 @@ function precoOuAviso(it){
   if(it&&it.custoEncontradoBanco)return 'Preço não localizado no SSAS';
   return 'Não localizado na base nem no SSAS';
 }
-function margemOuAviso(it,casas=1){const m=margemItem(it);return m==null?'—':(m*100).toFixed(casas)+'%';}
+function margemOuAviso(it){const m=margemItem(it);return m==null?'—':PCTn(m);}
 
 /* ============================================================
    BASE DE ANÁLISE — cascata para a marca NOVA (NewParts):
@@ -837,21 +837,21 @@ function indicadores(it){
     ind.push({t:'Dias de estoque acima da meta',w,v:`${Math.round(dde)}d (meta ${CFG.metaDias}d)`});
   }
   // excesso em R$ (capital parado acima do estoque ideal)
-  if(excRS>0) ind.push({t:'Excesso de estoque em R$',w:'mod',v:BRLk(excRS)});
+  if(excRS>0) ind.push({t:'Excesso de estoque em R$',w:'mod',v:BRL(excRS)});
   // VMD baixo/zero (velocidade de venda)
   if(it.vmd<=0) ind.push({t:'VMD zero — item parado',w:'hi',v:'0 un/dia'});
-  else if(it.vmd<CFG.vmdMin) ind.push({t:'VMD muito baixo',w:'hi',v:`${N1(it.vmd)} un/dia`});
+  else if(it.vmd<CFG.vmdMin) ind.push({t:'VMD muito baixo',w:'hi',v:`${N2(it.vmd)} un/dia`});
   // queda de vendas no histórico
-  if(it.vendaCaindo) ind.push({t:'Queda de vendas',w:'mod',v:`${Math.round(it.tendencia*100)}% (3m)`});
+  if(it.vendaCaindo) ind.push({t:'Queda de vendas',w:'mod',v:`${PCTn(it.tendencia)} (3m)`});
   // dias em excesso
   if(diasExc>60) ind.push({t:'Dias em excesso elevado',w:'mod',v:`${Math.round(diasExc)}d`});
   // giro baixo (CMV/estoque)
-  if(it.giro<CFG.giroBaixo) ind.push({t:'Giro abaixo da referência',w:'hi',v:`${N1(it.giro)}×/mês`});
-  else if(it.giro<CFG.giroAlto) ind.push({t:'Giro em desaceleração',w:'att',v:`${N1(it.giro)}×/mês`});
+  if(it.giro<CFG.giroBaixo) ind.push({t:'Giro abaixo da referência',w:'hi',v:`${N2(it.giro)}×/mês`});
+  else if(it.giro<CFG.giroAlto) ind.push({t:'Giro em desaceleração',w:'att',v:`${N2(it.giro)}×/mês`});
   // sinais complementares
   if(it.estoqueSubindo) ind.push({t:'Giro muito baixo',w:'att',v:''});
   if('C'.includes(it.curvaReg)) ind.push({t:'Curva regional fraca',w:'mod',v:`Curva ${it.curvaReg}`});
-  if(m>CFG.margemMinima+0.05) ind.push({t:'Margem folgada sobre o mínimo',w:'ok',v:`${(m*100).toFixed(0)}%`});
+  if(m>CFG.margemMinima+0.05) ind.push({t:'Margem folgada sobre o mínimo',w:'ok',v:PCTn(m)});
   return ind;
 }
 
@@ -1086,7 +1086,7 @@ function avaliarRemanejamento(it){
     const motivo=algumaDemandaRecente
       ?'Há venda em outras lojas, mas não há saldo em Cotia ou necessidade de estoque no destino que justifique a transferência.'
       :'Nenhuma loja reúne venda recente, recorrência e necessidade de estoque que justifiquem a transferência.';
-    mensagem=`${motivo} Como Cotia está acima da cobertura meta, recomenda-se ajustar o preço de ${BRL(ajustePreco.precoAtual)} para ${BRL(ajustePreco.precoSugerido)} (${(ajustePreco.reducaoPct*100).toFixed(1)}%), respeitando o piso de margem de ${(CFG.margemMinima*100).toFixed(0)}%.`;
+    mensagem=`${motivo} Como Cotia está acima da cobertura meta, recomenda-se ajustar o preço de ${BRL(ajustePreco.precoAtual)} para ${BRL(ajustePreco.precoSugerido)} (${PCTn(ajustePreco.reducaoPct)}), respeitando o piso de margem de ${PCTn(CFG.margemMinima)}.`;
   }else if(temExcesso&&ajustePreco&&ajustePreco.impedimento==='ESTOQUE_BAIXO'){
     recomendacao='MANTER';
     const stk=Math.max(0,Number(it.stk)||0);
@@ -1096,13 +1096,13 @@ function avaliarRemanejamento(it){
     mensagem=`Não há demanda que justifique transferência e Cotia aparece acima da cobertura meta em R$, mas ${motivo} (${INT(stk)} un. em mãos; limite de segurança: ${CFG.estoqueBaixoUn} un.). Manter o preço e priorizar transferência, descontinuidade ou ação pontual.`;
   }else if(temExcesso&&ajustePreco&&ajustePreco.impedimento==='VENDAS_ACELERANDO'){
     recomendacao='MANTER';
-    mensagem=`Não há demanda que justifique transferência e Cotia está acima da cobertura meta, mas as vendas estão em aceleração (${Math.round((Number(it.tendencia)||0)*100)}% nos últimos 3 meses). Reduzir preço não é necessário; manter e reavaliar se a tendência virar.`;
+    mensagem=`Não há demanda que justifique transferência e Cotia está acima da cobertura meta, mas as vendas estão em aceleração (${PCTn(Number(it.tendencia)||0)} nos últimos 3 meses). Reduzir preço não é necessário; manter e reavaliar se a tendência virar.`;
   }else if(temExcesso&&ajustePreco){
     recomendacao='AJUSTE_PRECO';
     const motivo=algumaDemandaRecente
       ?'Há venda em outras lojas, mas não há saldo/destino que justifique a transferência.'
       :'Não há demanda que justifique transferência.';
-    mensagem=`${motivo} Cotia está acima da cobertura meta, mas o preço atual de ${BRL(ajustePreco.precoAtual)} já está no piso de margem (${(CFG.margemMinima*100).toFixed(0)}%): não há espaço para redução. Avalie descontinuidade, negociação com o fornecedor ou ação promocional pontual.`;
+    mensagem=`${motivo} Cotia está acima da cobertura meta, mas o preço atual de ${BRL(ajustePreco.precoAtual)} já está no piso de margem (${PCTn(CFG.margemMinima)}): não há espaço para redução. Avalie descontinuidade, negociação com o fornecedor ou ação promocional pontual.`;
   }else if(temExcesso&&!ajustePreco){
     recomendacao='AJUSTE_PRECO';
     mensagem='Nenhuma loja reúne demanda que justifique a transferência e Cotia está acima da cobertura meta. Não foi possível calcular o ajuste de preço porque o custo unitário está ausente ou inválido.';
@@ -1136,7 +1136,7 @@ function sugerirCalcular(it){
     return liq!=null&&Number.isFinite(Number(it.custo))?+(liq*(1-(Number(it.deducoesImplicitasPct)||0))-Number(it.custo)).toFixed(2):null;
   })();
   const motivo=minimo
-    ?`Preço mínimo calculado para Menil.Cotia com margem mínima de ${(CFG.margemMinima*100).toFixed(0)}%. ${remanejamento.mensagem}`
+    ?`Preço mínimo calculado para Menil.Cotia com margem mínima de ${PCTn(CFG.margemMinima)}. ${remanejamento.mensagem}`
     :'Preço mínimo indisponível: o custo unitário não está válido para calcular a margem.';
   return {
     risco,ind,margemAtual,manter:true,
@@ -1298,10 +1298,10 @@ function kpis(){
     ? itensComPrecoReferencia.reduce((a,it)=>a+margemItem(it)*it.estoqueRS,0)/estoqueComPrecoReferencia
     : 0;
   return `<div class="kstrip">
-    <div class="kbox"><div class="kl">Estoque total</div><div class="kv num">${BRLk(estoqueTotalRS)}</div><div class="k-hint">Valor em estoque no escopo</div></div>
-    <div class="kbox"><div class="kl"><i style="background:var(--hi-mark)"></i>Excesso total</div><div class="kv num">${BRLk(excessoTotalRS)}</div><div class="k-hint">Acima da cobertura de referência</div></div>
+    <div class="kbox"><div class="kl">Estoque total</div><div class="kv num">${BRL(estoqueTotalRS)}</div><div class="k-hint">Valor em estoque no escopo</div></div>
+    <div class="kbox"><div class="kl"><i style="background:var(--hi-mark)"></i>Excesso total</div><div class="kv num">${BRL(excessoTotalRS)}</div><div class="k-hint">Acima da cobertura de referência</div></div>
     <div class="kbox click" role="button" tabindex="0" onclick="setFiltroRisco('critico')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setFiltroRisco('critico')}"><div class="kl"><i style="background:var(--hi-mark)"></i>SKUs em risco crítico</div><div class="kv num">${criticos}</div><div class="k-hint">Clique para abrir a fila crítica</div></div>
-    <div class="kbox"><div class="kl">Margem ponderada</div><div class="kv num">${itensComPrecoReferencia.length?((margemGeral*100).toFixed(1)+'%'):'—'}</div><div class="k-hint">Itens com pricing válido na Base Barbaresco ou fallback SSAS</div></div>
+    <div class="kbox"><div class="kl">Margem ponderada</div><div class="kv num">${itensComPrecoReferencia.length?PCTn(margemGeral):'—'}</div><div class="k-hint">Itens com pricing válido na Base Barbaresco ou fallback SSAS</div></div>
   </div>`;
 }
 /* Tabela principal de itens que exigem atenção */
@@ -1344,8 +1344,8 @@ function itensFiltrados(){
   return rows;
 }
 function tendIcon(t){
-  if(t>0.03) return '<span style="color:var(--ok)">▲ '+Math.round(t*100)+'%</span>';
-  if(t<-0.03) return '<span style="color:var(--hi)">▼ '+Math.abs(Math.round(t*100))+'%</span>';
+  if(t>0.03) return '<span style="color:var(--ok)">▲ '+PCTn(t)+'</span>';
+  if(t<-0.03) return '<span style="color:var(--hi)">▼ '+PCTn(Math.abs(t))+'</span>';
   return '<span style="color:var(--ink-4)">→ estável</span>';
 }
 /* Resumo de pricing na fila: preço piso de Cotia ou destino potencial de remanejo. */
@@ -1374,10 +1374,10 @@ function tabelaItens(){
       <td class="code">${it.codigo}</td>
       <td class="pname">${it.nome}<div style="font-size:10.5px;color:var(--ink-4)">${it.cat}</div></td>
       <td class="r num">${it.stk}</td>
-      <td class="r num">${(()=>{const b=baseAnalise(it);return N1(b.vmd)+(b.fonte==='similares'?'<span style="color:var(--att)" title="estimado por semelhantes"> *</span>':'');})()}</td>
+      <td class="r num">${(()=>{const b=baseAnalise(it);return N2(b.vmd)+(b.fonte==='similares'?'<span style="color:var(--att)" title="estimado por semelhantes"> *</span>':'');})()}</td>
       <td class="r num">${Math.round(diasEstoque(it))}d</td>
-      <td class="r num" style="color:${exc>0?'var(--hi)':'var(--ink-4)'};font-weight:${exc>0?'600':'400'}">${exc>0?BRLk(exc):'—'}</td>
-      <td class="r num" title="Fonte do custo/preço: ${fontePricingLabel(it)}">${margemItem(it)==null?'—':(margemItem(it)*100).toFixed(0)+'%'}</td>
+      <td class="r num" style="color:${exc>0?'var(--hi)':'var(--ink-4)'};font-weight:${exc>0?'600':'400'}">${exc>0?BRL(exc):'—'}</td>
+      <td class="r num" title="Fonte do custo/preço: ${fontePricingLabel(it)}">${margemItem(it)==null?'—':PCTn(margemItem(it))}</td>
       <td class="c"><span class="pill ${R.cls}"><i></i>${R.emoji} ${R.lbl}</span></td>
       <td class="r num">${ap.precoTxt}</td>
       <td class="c"><span class="act-link">${R.acao}</span></td>
@@ -1527,17 +1527,17 @@ function openDrawer(code){
         <div class="kv"><span class="k">Loja base</span><span class="v">${it.loja}</span></div>
       </div></div>
 
-      <div class="block" id="drawerAtual"><div class="block-h">Situação atual <span class="current-tag">POSIÇÃO D-1 · ${((typeof RAW_NEWPARTS!=='undefined'&&RAW_NEWPARTS.meta&&RAW_NEWPARTS.meta.data_posicao_estoque)||'DATA NÃO INFORMADA')}</span></div>
+      <div class="block" id="drawerAtual"><div class="block-h">Situação atual <span class="current-tag">POSIÇÃO ${((typeof RAW_NEWPARTS!=='undefined'&&RAW_NEWPARTS.meta&&RAW_NEWPARTS.meta.data_referencia_rotulo)||'D-1')} · ${((typeof RAW_NEWPARTS!=='undefined'&&RAW_NEWPARTS.meta&&RAW_NEWPARTS.meta.data_posicao_estoque)||'DATA NÃO INFORMADA')}</span></div>
         <div class="current-snapshot">
           <div><span>Estoque atual</span><b>${INT(it.stk)} un</b></div>
           <div><span>Cobertura</span><b>${Math.round(diasEstoque(it))} dias</b></div>
-          <div><span>VMD</span><b>${N1(bAnalise.vmd)} un/dia</b></div>
+          <div><span>VMD</span><b>${N2(bAnalise.vmd)} un/dia</b></div>
           <div><span>Excesso</span><b style="color:${excessoRS(it)>0?'var(--hi)':'var(--ok)'}">${BRL(excessoRS(it))}</b></div>
         </div><div class="kvs">
         <div class="kv"><span class="k">Preço atual cheio</span><span class="v num">${precoOuAviso(it)}</span></div>
         <div class="kv"><span class="k">Preço líquido atual</span><span class="v num">${precoLiquidoItem(it)==null?'Não localizado':BRL(precoLiquidoItem(it))}</span></div>
         <div class="kv"><span class="k">Custo unitário</span><span class="v num">${it.custo==null?'—':BRL(it.custo)}</span></div>
-        <div class="kv"><span class="k">Margem atual</span><span class="v num">${margemOuAviso(it,1)}</span></div>
+        <div class="kv"><span class="k">Margem atual</span><span class="v num">${margemOuAviso(it)}</span></div>
         <div class="kv"><span class="k">Lucro unitário atual</span><span class="v num">${lucroAtual==null?'—':BRL(lucroAtual)}</span></div>
         <div class="kv"><span class="k">Validação do preço</span><span class="v">${it.precoEncontradoPlanilha?'Base Barbaresco · CÓD '+it.codigoPlanilha:(it.precoEncontradoBanco?'Fallback SSAS · preço bruto e custo de estoque':(it.custoEncontradoBanco?'Fallback SSAS · custo localizado; preço bruto não encontrado':(it.fontePricing==='AGUARDANDO_FALLBACK_SSAS'?'Não localizado na Base Barbaresco · consulta SSAS pendente':'Não localizado na Base Barbaresco nem no SSAS')))}</span></div>
         <div class="kv"><span class="k">Fonte do pricing</span><span class="v">${fontePricingLabel(it)} · ${it.precoFonte}</span></div>
@@ -1553,7 +1553,7 @@ function openDrawer(code){
           <div class="rm-cell"><div class="rm-l">Estoque atual</div><div class="rm-v">${BRL(it.estoqueRS)}</div></div>
           <div class="rm-cell"><div class="rm-l">Estoque de referência (${CFG.metaDias}d)</div><div class="rm-v" style="color:var(--ok)">${BRL(estoqueIdealRS(it))}</div></div>
           <div class="rm-cell"><div class="rm-l">Excesso calculado</div><div class="rm-v" style="color:${excessoRS(it)>0?'var(--hi)':'var(--ink-3)'}">${excessoRS(it)>0?BRL(excessoRS(it)):'R$ 0,00'}</div></div>
-          <div class="rm-cell"><div class="rm-l">% acima da referência</div><div class="rm-v" style="color:${excessoRS(it)>0?'var(--hi)':'var(--ink-3)'}">${it.estoqueRS>0?Math.round(excessoRS(it)/it.estoqueRS*100):0}%</div></div>
+          <div class="rm-cell"><div class="rm-l">% acima da referência</div><div class="rm-v" style="color:${excessoRS(it)>0?'var(--hi)':'var(--ink-3)'}">${PCTn(it.estoqueRS>0?excessoRS(it)/it.estoqueRS:0)}</div></div>
         </div>
         ${excessoRS(it)>0?`<div class="rm-bar"><span style="width:${Math.min(100,Math.round(excessoRS(it)/it.estoqueRS*100))}%"></span></div>`:''}
       </div>
@@ -1563,7 +1563,7 @@ function openDrawer(code){
         <div class="k-hint">Vendas em unidades: 12 meses completos (MovimentoVendaJAN..DEZ) + mês atual parcial (MovimentoVendaMESATUAL). Passe o mouse na linha para ver o histórico mês a mês.</div>`
         :`<div class="empty" style="padding:22px 12px"><div>Dados de outras lojas ainda não disponíveis para este SKU.<br>Execute o extrator atualizado para carregar estoque, vendas e curva das unidades Menil.</div></div>`}
         <div class="motivo" style="margin-top:10px"><b>Análise de transferência e preço:</b> ${rem.mensagem}</div>
-        ${rem.recomendacao==='AJUSTE_PRECO'&&rem.ajustePreco?`<div class="motivo" style="margin-top:8px"><b>Ajuste de preço calculado:</b> atual ${BRL(rem.ajustePreco.precoAtual)} · sugerido ${BRL(rem.ajustePreco.precoSugerido)} · redução ${(rem.ajustePreco.reducaoPct*100).toFixed(1)}% · piso de margem ${rem.ajustePreco.piso==null?'—':BRL(rem.ajustePreco.piso)}</div>`:''}
+        ${rem.recomendacao==='AJUSTE_PRECO'&&rem.ajustePreco?`<div class="motivo" style="margin-top:8px"><b>Ajuste de preço calculado:</b> atual ${BRL(rem.ajustePreco.precoAtual)} · sugerido ${BRL(rem.ajustePreco.precoSugerido)} · redução ${PCTn(rem.ajustePreco.reducaoPct)} · piso de margem ${rem.ajustePreco.piso==null?'—':BRL(rem.ajustePreco.piso)}</div>`:''}
         ${rem.disponivelCotia>0?`<div class="k-hint">Saldo estimado transferível em Cotia, após reserva de ${rem.reservaCotia} un.: <b>${rem.disponivelCotia} un.</b></div>`:''}
       </div>
 
@@ -1576,10 +1576,10 @@ function openDrawer(code){
           </div>
           <div class="mrow">
             <div class="mc"><div class="l">Custo unitário</div><div class="v">${BRL(it.custo)}</div></div>
-            <div class="mc"><div class="l">Margem mínima</div><div class="v">${(CFG.margemMinima*100).toFixed(0)}%</div></div>
+            <div class="mc"><div class="l">Margem mínima</div><div class="v">${PCTn(CFG.margemMinima)}</div></div>
             <div class="mc"><div class="l">Lucro unitário no piso</div><div class="v">${BRL(minimo.lucroUnitario)}</div></div>
           </div>
-          <div class="motivo"><b>Critério:</b> preço cheio calculado para que, após o desconto líquido de 20%, a margem sobre o preço líquido seja de pelo menos ${(CFG.margemMinima*100).toFixed(0)}%. Margem calculada no piso: ${(minimo.margem*100).toFixed(1)}%.</div>`
+          <div class="motivo"><b>Critério:</b> preço cheio calculado para que, após o desconto líquido de 20%, a margem sobre o preço líquido seja de pelo menos ${PCTn(CFG.margemMinima)}. Margem calculada no piso: ${PCTn(minimo.margem)}.</div>`
         :`<div class="motivo"><b>Preço mínimo não calculado.</b> O custo unitário está ausente ou inválido.</div>`}
         <div class="motivo" style="margin-top:10px"><b>Análise de transferência e preço:</b> ${rem.mensagem}</div>
       </div>
@@ -1612,7 +1612,7 @@ function decidir(code,status){
     margemAnterior:sug.margemAtual,margemFinal:precoAprovado!=null?sug.precoMinimo.margem:sug.margemAtual,
     custoUnitario:it.custo,score:sug.score,
     indicadores:sug.ind.filter(x=>x.w!=='ok').map(x=>x.t),
-    regras:[`Margem mínima ${(CFG.margemMinima*100).toFixed(0)}%`,'Preço líquido = preço cheio × 80%'],
+    regras:[`Margem mínima ${PCTn(CFG.margemMinima)}`,'Preço líquido = preço cheio × 80%'],
     motivo:sug.motivo
   };
   if(status==='Aprovado'&&precoAprovado==null){toast('Não foi possível calcular o preço mínimo: valide o custo do item.','rej');return;}
@@ -1631,7 +1631,7 @@ function registrarRemanejamento(code){
     tipoAcao:'Remanejamento',lojaDestino:destino.loja,quantidadeRemanejamento:destino.quantidade,
     precoAnterior:it.preco,precoSugerido:null,precoAprovado:null,
     custoUnitario:it.custo,margemAnterior:margemItem(it),margemFinal:margemItem(it),
-    score:destino.score,indicadores:['Venda observada em outra loja','Curva '+destino.curva,'Giro '+N1(destino.giro)],
+    score:destino.score,indicadores:['Venda observada em outra loja','Curva '+destino.curva,'Giro '+N2(destino.giro)],
     motivo:rem.mensagem,usuario:USUARIO,data:new Date().toISOString(),
     status:'Plano de remanejamento',resultado:'Em monitoramento',
     vmdAntes:it.vmd,vmdDepois:it.vmd,varVmd:0,
@@ -1648,7 +1648,7 @@ function editarPreco(code){
   const sug=sugerir(it);
   if(!sug.precoMinimo){toast('Não foi possível calcular o preço: custo ou margem indisponível.','rej');return;}
   editCode=code;
-  document.getElementById('mDesc').innerHTML=`${it.nome} · preço cheio mínimo calculado para margem de ${(CFG.margemMinima*100).toFixed(0)}%. Informe o preço cheio desejado.`;
+  document.getElementById('mDesc').innerHTML=`${it.nome} · preço cheio mínimo calculado para margem de ${PCTn(CFG.margemMinima)}. Informe o preço cheio desejado.`;
   const inp=document.getElementById('mInput'); inp.value=sug.precoMinimo.precoCheio.toFixed(2);
   document.getElementById('mWarn').textContent='';
   document.getElementById('mscrim').classList.add('on');
@@ -1663,9 +1663,9 @@ function validarEdit(it){
   if(!(Number(it.custo)>0)){w.textContent='Custo unitário indisponível para calcular a margem.';return false;}
   if(!Number.isFinite(p)||p<=0){w.textContent='Informe um preço cheio válido.';return false;}
   const m=margemDe(p,it.custo);
-  if(m<CFG.margemMinima){w.textContent=`⚠ Margem líquida ${(m*100).toFixed(1)}% abaixo do mínimo de ${(CFG.margemMinima*100).toFixed(0)}%.`;return false;}
+  if(m<CFG.margemMinima){w.textContent=`⚠ Margem líquida ${PCTn(m)} abaixo do mínimo de ${PCTn(CFG.margemMinima)}.`;return false;}
   w.style.color='var(--ink-3)';
-  w.textContent=`Preço líquido ${BRL(precoLiquido(p))} · lucro unitário ${BRL(precoLiquido(p)-it.custo)} · margem ${(m*100).toFixed(1)}% · ok`;
+  w.textContent=`Preço líquido ${BRL(precoLiquido(p))} · lucro unitário ${BRL(precoLiquido(p)-it.custo)} · margem ${PCTn(m)} · ok`;
   return true;
 }
 function salvarEdit(it){
@@ -1675,7 +1675,7 @@ function salvarEdit(it){
   const reg={codigo:it.codigo,nome:it.nome,precoAnterior:it.preco,precoSugerido:sug.precoMinimo?sug.precoMinimo.precoCheio:null,
     custoUnitario:it.custo,margemAnterior:margemItem(it),margemFinal:margemDe(p,it.custo),score:sug.score,
     indicadores:sug.ind.filter(x=>x.w!=='ok').map(x=>x.t),
-    regras:['Margem mínima configurada',`Margem mínima ${(CFG.margemMinima*100).toFixed(0)}%`],
+    regras:['Margem mínima configurada',`Margem mínima ${PCTn(CFG.margemMinima)}`],
     motivo:'Preço cheio definido manualmente respeitando a margem mínima.'};
   registrar(reg,p,'Editado');
   it.preco=p;
@@ -1700,7 +1700,7 @@ function viewAprovacao(){
       <td class="r num">${BRL(d.precoAnterior)}</td>
       <td class="r num suggest-price">${BRL(d.precoAprovado)}</td>
       <td class="r num" style="color:var(--mod)">${PCT(varp)}</td>
-      <td class="r num">${(d.margemFinal*100).toFixed(1)}%</td>
+      <td class="r num">${PCTn(d.margemFinal)}</td>
     </tr>`;
   }).join('');
   return `<div class="twrap">
@@ -1721,7 +1721,7 @@ function viewRegras(){
     <div class="rin"><input type="number" id="${id}" value="${v}" step="any"><span class="suf">${suf}</span></div></div>`;
   return `<div class="rules-grid">
     <div class="rcard"><div class="block-h">Pricing por margem mínima</div>
-      ${rowN('rMargMin','Margem mínima',(CFG.margemMinima*100).toFixed(0),'%','Piso de margem líquida exigido para calcular o preço cheio em Cotia')}
+      ${rowN('rMargMin','Margem mínima',(CFG.margemMinima*100).toFixed(2),'%','Piso de margem líquida exigido para calcular o preço cheio em Cotia')}
       <div class="principle" style="margin-top:12px"><b>Fórmula do preço cheio mínimo:</b><br>Preço cheio = Custo unitário ÷ (1 − margem mínima) ÷ ${LIQUIDO.toFixed(2)}<br><span>O fator ${LIQUIDO.toFixed(2)} considera o desconto comercial padrão aplicado para chegar ao preço líquido.</span></div>
     </div>
     <div class="rcard"><div class="block-h">Estoque e giro (modelo BI · mês 30d)</div>
@@ -1737,7 +1737,7 @@ function viewRegras(){
       ${rowN('rVmdMin','VMD mínimo',CFG.vmdMin,'un/dia','Abaixo deste VMD a indicação de remanejo exige análise manual')}
       ${rowN('rMinVendas','Vendas mínimas no histórico',CFG.minVendas,'un','Quantidade mínima acumulada para confiar no histórico próprio')}
       ${rowN('rMesesMinimos','Meses mínimos de histórico',CFG.mesesMinimos,'meses','Mínimo de meses para usar o histórico próprio como base')}
-      ${rowN('rAceleracao','Limite de aceleração da demanda',(CFG.aceleracaoForte*100).toFixed(1),'%','Acima deste crescimento, a recomendação automática de remanejo exige revisão')}
+      ${rowN('rAceleracao','Limite de aceleração da demanda',(CFG.aceleracaoForte*100).toFixed(2),'%','Acima deste crescimento, a recomendação automática de remanejo exige revisão')}
     </div>
   </div>
   <div class="principle"><b>Regra de pricing:</b> o preço mínimo é calculado a partir do custo unitário e da margem mínima configurada, considerando o fator de preço líquido. <b>Regra de remanejo:</b> comparar estoque, giro e curva das demais lojas próprias Menil; a transferência só é sugerida quando houver demanda na loja de destino e quantidade transferível em Cotia, preservando a reserva mínima. Nenhuma movimentação é executada pelo dashboard.</div>
@@ -1863,12 +1863,12 @@ function viewAcompanhamentoBloco(){
   const cats=[...new Set(acoes().map(d=>d.cat).filter(Boolean))].sort();
   const optCat=cats.map(c=>`<option value="${c}" ${c===fAcomp.categoria?'selected':''}>${c}</option>`).join('');
   return `
-    <div class="thead-info" style="margin-top:22px"><h2>Acompanhamento geral</h2><span class="cnt">Resumo das ações da família selecionada · clique nos indicadores para filtrar</span></div>
+    <div class="thead-info" style="margin-top:22px"><h2>Acompanhamento geral</h2><span class="cnt">Resumo das ações do agrupador selecionado · clique nos indicadores para filtrar</span></div>
     <div class="kstrip kstrip-acomp">
       <div class="kbox click" role="button" tabindex="0" onclick="limparAcomp()"><div class="kl">Itens trabalhados</div><div class="kv num">${m.itensTrabalhados}</div><div class="k-hint">SKUs únicos com ação registrada · ver todos</div></div>
       <div class="kbox click" role="button" tabindex="0" onclick="setFiltroAcomp('monitoramento')"><div class="kl">Em monitoramento</div><div class="kv num">${m.monit}</div><div class="k-hint">Clique para ver os itens monitorados</div></div>
       <div class="kbox click" role="button" tabindex="0" onclick="filtrarAcompAprovadas()"><div class="kl">Ações aprovadas</div><div class="kv num">${m.aprovadas}</div><div class="k-hint">Preços mínimos aprovados ou editados</div></div>
-      <div class="kbox"><div class="kl">Receita após ação</div><div class="kv num">${BRLk(m.receitaApos)}</div><div class="k-hint">Estimativa de 30 dias com base no VMD registrado; não é faturamento realizado</div></div>
+      <div class="kbox"><div class="kl">Receita após ação</div><div class="kv num">${BRL(m.receitaApos)}</div><div class="k-hint">Estimativa de 30 dias com base no VMD registrado; não é faturamento realizado</div></div>
     </div>
 
     <div class="thead-info" style="margin-top:22px"><h2>Acompanhamento por SKU</h2><span class="cnt">${rows.length} registros · clique em um item para abrir os indicadores detalhados</span></div>
@@ -1919,7 +1919,7 @@ function abrirAcomp(idx){
     <div class="dbody">
       <div class="block"><div class="block-h">Indicadores do acompanhamento</div>
         <div class="ba-grid">
-          <div class="ba-col"><div class="ba-l">VMD antes → depois</div><div class="ba-v">${N1(Number(d.vmdAntes)||0)} → <b>${N1(Number(d.vmdDepois)||0)}</b></div></div>
+          <div class="ba-col"><div class="ba-l">VMD antes → depois</div><div class="ba-v">${N2(Number(d.vmdAntes)||0)} → <b>${N2(Number(d.vmdDepois)||0)}</b></div></div>
           <div class="ba-col"><div class="ba-l">Variação do VMD</div><div class="ba-v"><b>${PCT(Number(d.varVmd)||0)}</b></div></div>
           <div class="ba-col"><div class="ba-l">Cobertura antes → depois</div><div class="ba-v">${INT(Number(d.cobAntes)||0)}d → <b>${INT(Number(d.cobDepois)||0)}d</b></div></div>
           <div class="ba-col"><div class="ba-l">Estoque antes → registro</div><div class="ba-v">${INT(Number(d.estAntes)||0)} → <b>${INT(Number(d.estDepois)||0)}</b></div></div>
@@ -1956,3 +1956,4 @@ render();
 </script>
 </body>
 </html>
+
