@@ -524,18 +524,193 @@ function cfgSave(){try{localStorage.setItem('gnp_op_cfg',JSON.stringify(CFG));}c
 function cfgReset(){CFG={...CFG_DEFAULT};cfgSave();}
 
 /* ============================================================
-   MÉTRICAS DE ESTOQUE — fórmulas do modelo Power BI (DAX)
-   CMV Diário      = CMV Mensal / 30
-   Dias de Estoque = Estoque R$ / CMV Diário
-   Estoque Ideal   = metaDias × CMV Diário   (padrão 120)
-   Dias em Excesso = max(0, DDE − metaDias)
-   Excesso R$      = max(0, Estoque R$ − Estoque Ideal)
+   MÉTRICAS DE ESTOQUE — campos de [Medidas] do cubo SSAS
+   _R$ Estoque Disp = estoque disponível financeiro
+   R$ CMV           = CMV mensal (CMV diário = R$ CMV / 30)
+   Dias de estoque  = _R$ Estoque Disp / R$ CMV × 30  (mesmos campos de [Medidas])
+   Excesso R$       = _R$ Estoque Disp − (Meta de estoque × CMV diário)
+   A "Meta de estoque" é a variável editável em Regras do motor.
    ============================================================ */
-function cmvDiario(it){ return it.cmvMensal/DIAS_MES; }                 // DIVIDE([CMV Mensal],30,0)
-function diasEstoque(it){ const d=cmvDiario(it); return d>0? it.estoqueRS/d : 0; } // DDE
-function estoqueIdealRS(it){ return CFG.metaDias * cmvDiario(it); }     // 120 × CMV Diário
-function diasExcesso(it){ const diff=diasEstoque(it)-CFG.metaDias; return diff>0?diff:0; }
-function excessoRS(it){ const diff=it.estoqueRS-estoqueIdealRS(it); return diff>0?diff:0; }
+function cmvDiario(it){ return it.cmvMensal/DIAS_MES; }                 // 'Medidas'[_R$ CMV] / 30
+function diasEstoque(it){ const d=ddeItem(it); return d==null?0:d; }    // DDE unificado
+
+// Meta de estoque: fonte única, lida da aba Regras do motor (CFG.metaDias).
+// null signaliza meta ausente/inválida — nenhum cálculo de excesso é válido.
+function metaEstoqueNum(){
+  const meta=Number(CFG.metaDias);
+  return Number.isFinite(meta)&&meta>0?meta:null;
+}
+function estoqueIdealRS(it){
+  const meta=metaEstoqueNum();
+  return meta==null?null:meta*cmvDiario(it);
+}
+function diasExcesso(it){
+  const meta=metaEstoqueNum();
+  if(meta==null)return null;
+  const diff=diasEstoque(it)-meta;
+  return diff>0?diff:0;
+}
+
+/* Excesso financeiro pela fórmula definida pelo usuário:
+   Excesso = _R$ Estoque Disp − (Meta de estoque × (R$ CMV / 30)). */
+/* EXCESSO_FINANCEIRO:INICIO */
+function excessoFinanceiro({estoqueFinanceiro,cmvMensal,metaEstoque}){
+  const meta=Number(metaEstoque);
+  if(!Number.isFinite(meta)||meta<=0)return null; // meta inválida: não apresentar como 0 válido
+  const estoque=Number(estoqueFinanceiro);
+  if(!Number.isFinite(estoque)||estoque<=0)return 0;
+  const cmv=Number(cmvMensal);
+  const diario=Number.isFinite(cmv)&&cmv>0?cmv/DIAS_MES:0;
+  const valor=estoque-meta*diario;
+  return valor>0?valor:0;
+}
+/* EXCESSO_FINANCEIRO:FIM */
+
+/* MOVIMENTOS — campos do BI: MovimentoDataUltimaCompra / MovimentoDataUltimaVenda.
+   Usados apenas para a previsão "sem venda > 12 meses".
+   Não entram mais no cálculo de excesso (a fórmula de [Medidas] substituiu
+   a regra de 100% do saldo por ausência de saída em 120 dias). */
+/* EXCESSO_MOVIMENTO:INICIO */
+function dataMovimento(v){
+  if(v==null||v==='')return null;
+  const m=String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(!m)return null;
+  const d=new Date(+m[1],+m[2]-1,+m[3]);
+  return Number.isFinite(d.getTime())?d:null;
+}
+function diasDesdeMovimento(v,hoje){
+  const d=dataMovimento(v);
+  if(!d)return null;
+  return Math.floor(((hoje||new Date())-d)/86400000);
+}
+function parado12m(it,hoje){
+  const d=diasDesdeMovimento(it&&it.ultimaVenda,hoje);
+  return d==null||d>365;
+}
+function classificacaoMovimento(it,hoje){
+  if(!it)return '—';
+  const d=diasDesdeMovimento(it.ultimaVenda,hoje);
+  if(d==null)return 'Sem venda registrada (1900/—)';
+  if(d>365)return `Parado há ${d} dias`;
+  if(d>=CFG.metaDias)return `Sem saída há ${d} dias`;
+  return `Venda há ${d} dias`;
+}
+/* EXCESSO_MOVIMENTO:FIM */
+
+function excessoRS(it){
+  const meta=metaEstoqueNum();
+  if(meta==null||!it)return null;
+  const v=excessoFinanceiro({
+    estoqueFinanceiro:it.estoqueRS,
+    cmvMensal:it.cmvMensal,
+    metaEstoque:meta
+  });
+  return v==null?0:v;
+}
+function excessoFormatado(it){
+  const v=excessoRS(it);
+  return v==null?'—':(v>0?BRL(v):'—');
+}
+
+/* DDE com fonte única: [Medidas] do cubo.
+   Dias de estoque = _R$ Estoque Disp / R$ CMV × 30 — os mesmos campos usados
+   no excesso. Sem CMV positivo o DDE fica "em branco" (null), condição que a
+   regra oficial trata separadamente. O campo _DIAS DE ESTOQUE do cubo não é
+   mais usado na classificação nem nos indicadores. */
+/* DDE_ITEM:INICIO */
+function ddeItem(it){
+  if(!it)return null;
+  const cmv=Number(it.cmvMensal);
+  if(!Number.isFinite(cmv)||cmv<=0)return null;
+  const estoque=Number(it.estoqueRS);
+  if(!Number.isFinite(estoque))return null;
+  return estoque*DIAS_MES/cmv;
+}
+/* DDE_ITEM:FIM */
+// Última venda conhecida do SKU; usada apenas quando o DDE está em branco.
+function ultimaVendaDoRaw(raw){
+  if(raw&&raw.ultimaVenda)return String(raw.ultimaVenda);
+  const serie=(raw&&Array.isArray(raw.serieAnoAtual))?raw.serieAnoAtual:[];
+  for(let i=serie.length-1;i>=0;i--){
+    if(Number(serie[i]&&serie[i].qtd)>0)return `${String(serie[i].mes).slice(0,7)}-01`;
+  }
+  return null;
+}
+function classificacaoEstoque(it){
+  return classificarEstoque({
+    dde:ddeItem(it),
+    estoqueFinanceiro:it&&it.estoqueRS!=null?Number(it.estoqueRS):null,
+    ultimaVenda:it&&it.ultimaVenda?it.ultimaVenda:null,
+    metaEstoque:CFG.metaDias
+  });
+}
+
+/* REGRA OFICIAL — CLASSIFICAÇÃO DE ESTOQUE (10 rótulos, ordem fixa) */
+/* CLASSIFICAR_ESTOQUE:INICIO */
+function classificarEstoque({
+    dde,
+    estoqueFinanceiro,
+    ultimaVenda,
+    metaEstoque
+}) {
+    const meta = Number(metaEstoque);
+
+    // PRIORIDADE 1
+    if (!Number.isFinite(meta) || meta <= 0) {
+        return "Meta de estoque inválida";
+    }
+
+    // PRIORIDADE 2
+    if (estoqueFinanceiro == null) {
+        return "Sem dados de estoque";
+    }
+
+    // PRIORIDADE 3
+    if (estoqueFinanceiro <= 0) {
+        return "Sem estoque";
+    }
+
+    // PRIORIDADE 4
+    if (dde != null && dde < 0) {
+        return "DDE inválido - verificar";
+    }
+
+    // PRIORIDADE 5
+    if (dde != null && dde > meta) {
+        return "Excesso acima da meta";
+    }
+
+    // PRIORIDADE 6
+    if (dde != null && dde >= 0 && dde <= meta) {
+        return "Dentro da meta";
+    }
+
+    // PRIORIDADE 7
+    if (!ultimaVenda) {
+        return "Sem histórico de vendas";
+    }
+
+    const dataUltimaVenda = new Date(ultimaVenda);
+
+    const diasSemVenda = Math.floor(
+        (Date.now() - dataUltimaVenda.getTime())
+        / (1000 * 60 * 60 * 24)
+    );
+
+    // PRIORIDADE 8
+    if (diasSemVenda < 0) {
+        return "Data de última venda inválida";
+    }
+
+    // PRIORIDADE 9
+    if (diasSemVenda > meta) {
+        return "Estoque sem giro";
+    }
+
+    // PRIORIDADE 10
+    return "Investigar DDE - venda recente";
+}
+/* CLASSIFICAR_ESTOQUE:FIM */
 
 /* ============================================================
    DADOS (demonstração) — cada item traz os campos do BI:
@@ -643,7 +818,7 @@ function hidratarItemReal(raw){
     custoEncontradoBanco: raw.custoEncontradoBanco === true,
     precoFonte: raw.precoFonte || 'Fonte não identificada',
     custoFonte: raw.custoFonte || 'Fonte não identificada',
-    fontePricing: raw.fontePricing || (raw.precoEncontradoPlanilha ? 'BASE_BARBARESCO' : 'SEM_FONTE'),
+    fontePricing: raw.fontePricing || (raw.precoEncontradoPlanilha ? 'BASE_PRECOS_MENIL' : 'SEM_FONTE'),
     precoReferenciaStatus: raw.precoReferenciaStatus || 'SEM_VALIDACAO_FONTE',
     codigoPlanilha: raw.codigoPlanilha || '',
     descontoVenda: raw.descontoVenda == null ? 0.20 : Number(raw.descontoVenda),
@@ -651,6 +826,9 @@ function hidratarItemReal(raw){
     deducoesImplicitasPct: raw.deducoesImplicitasPct == null ? null : Number(raw.deducoesImplicitasPct),
     deducoesDisponiveis: raw.deducoesDisponiveis === true,
     estoqueRS: raw.estoqueRS, cmvMensal: raw.cmvMensal, nLojas: 4,
+    // DDE sempre recalculado de [Medidas]; o valor bruto do cubo não é usado.
+    ultimaCompra: raw.ultimaCompra ? String(raw.ultimaCompra) : null,
+    ultimaVenda: ultimaVendaDoRaw(raw),
     lojasMenil: Array.isArray(raw.lojasMenil) ? raw.lojasMenil : [],
     histMeses: raw.histMeses,
     vmd: raw.vmd, tendencia: raw.tendencia,
@@ -726,7 +904,7 @@ function escopoResumo(){
   if(typeof RAW_NEWPARTS !== 'undefined' && Array.isArray(RAW_NEWPARTS.itens) && RAW_NEWPARTS.itens.length){
     const meta = RAW_NEWPARTS.meta || {};
     const audit=meta.auditoria_precos||{};
-    const precosResumo=`Pricing: ${audit.correspondencias_base_barbaresco??'—'} na Base Barbaresco · ${audit.fallbacks_ssas??0} no SSAS · ${audit.itens_aguardando_fallback_ssas??0} aguardando consulta`;
+    const precosResumo=`Pricing: ${audit.correspondencias_base_menil ?? '—'} na Base de preços Menil · ${audit.fallbacks_ssas ?? 0} no SSAS · ${audit.itens_aguardando_fallback_ssas ?? 0} aguardando consulta`;
     el.innerHTML = `🟢 Dados reais · ${meta.marca||''} <br>Gerado em ${meta.data_geracao||'—'}<br>Base de Pricing: ${meta.pricing_base_atualizada_em||'—'}<br>${precosResumo}`;
   }else{
     el.innerHTML = `🟡 Dados de demonstração <br>(fictícios — dados_newparts.js não carregado)`;
@@ -762,7 +940,7 @@ function margemItem(it){
 }
 function temDadosPricing(it){return !!(it && Number(it.custo)>0 && (it.precoEncontradoPlanilha || it.custoEncontradoBanco || it.precoEncontradoBanco));}
 function fontePricingLabel(it){
-  if(it&&it.precoEncontradoPlanilha)return 'Base Barbaresco';
+  if(it&&it.precoEncontradoPlanilha)return 'Base de preços - Menil';
   if(it&&(it.precoEncontradoBanco||it.custoEncontradoBanco))return 'Fallback SSAS';
   if(it&&it.fontePricing==='AGUARDANDO_FALLBACK_SSAS')return 'Aguardando fallback SSAS';
   return 'Sem fonte de preço/custo';
@@ -828,16 +1006,22 @@ function vmdEfetivo(it){ return baseAnalise(it).vmd; }
 function indicadores(it){
   const ind=[];
   const m=margemItem(it);
+  const meta=metaEstoqueNum();
   const dde=diasEstoque(it);
   const excRS=excessoRS(it);
   const diasExc=diasExcesso(it);
-  // indicador principal: dias de estoque acima da meta (120 dias)
-  if(dde>CFG.metaDias){
+  // indicador principal: dias de estoque acima da meta configurada
+  if(meta!=null&&dde>meta){
     const w = dde>CFG.ddeAtencao ? 'hi' : 'mod';
-    ind.push({t:'Dias de estoque acima da meta',w,v:`${Math.round(dde)}d (meta ${CFG.metaDias}d)`});
+    ind.push({t:'Dias de estoque acima da meta',w,v:`${Math.round(dde)}d (meta ${meta}d)`});
   }
-  // excesso em R$ (capital parado acima do estoque ideal)
-  if(excRS>0) ind.push({t:'Excesso de estoque em R$',w:'mod',v:BRL(excRS)});
+  // excesso em R$ = estoque − meta × CMV diário
+  if(excRS>0) ind.push({
+    t: Number(it.cmvMensal)>0
+      ? `Excesso: estoque − ${meta} dias × CMV diário`
+      : 'Sem CMV — saldo integral em excesso',
+    w:'mod', v:BRL(excRS)
+  });
   // VMD baixo/zero (velocidade de venda)
   if(it.vmd<=0) ind.push({t:'VMD zero — item parado',w:'hi',v:'0 un/dia'});
   else if(it.vmd<CFG.vmdMin) ind.push({t:'VMD muito baixo',w:'hi',v:`${N2(it.vmd)} un/dia`});
@@ -861,6 +1045,7 @@ function indicadores(it){
    - senão, ancorada no DDE vs meta + indicadores */
 function classificaCalcular(it){
   const b=baseAnalise(it);
+  const meta=metaEstoqueNum();
   const dde=diasEstoque(it);
   // sem base própria NEM semelhantes: só classifica se o estoque em R$/DDE já denuncia
   // excesso (isso não depende de histórico de vendas); senão, 'semdados'.
@@ -873,8 +1058,8 @@ function classificaCalcular(it){
   const fortes=ind.filter(x=>x.w==='hi'||x.w==='mod').length;
   // VMD zero (efetivo) com estoque em mãos = capital totalmente parado → crítico
   if(b.vmd<=0 && it.stk>CFG.estoqueBaixoUn) return 'critico';
-  // dentro da meta: saudável (a não ser que haja vários sinais fortes)
-  if(dde<=CFG.metaDias) return fortes>=3?'moderado':'normal';
+  // dentro da meta configurada: saudável (a não ser que haja vários sinais fortes)
+  if(meta!=null&&dde<=meta) return fortes>=3?'moderado':'normal';
   // acima da meta: gravidade cresce com o DDE e com os indicadores
   if(dde>CFG.ddeAtencao && fortes>=3) return 'critico';
   if(dde>CFG.ddeAtencao || fortes>=3) return 'alto';
@@ -918,7 +1103,7 @@ function precoMinimoMargem(it){
   const deducoes=Number.isFinite(Number(it.deducoesImplicitasPct))?Number(it.deducoesImplicitasPct):0;
   const denominador=1-CFG.margemMinima-deducoes;
   if(taxaLiquida<=0||denominador<=0)return null;
-  // Na Base Barbaresco, LB/%MG permite derivar as deduções implícitas.
+  // Na Base de preços - Menil, a margem usa pre?o l?quido (BH) e custo (AW).
   // No fallback SSAS não há campo equivalente; calcula-se margem bruta sem dedução adicional.
   const liquidoNecessario=custo/denominador;
   const cheio=Math.ceil((liquidoNecessario/taxaLiquida-1e-9)*100)/100;
@@ -932,7 +1117,7 @@ function precoMinimoMargem(it){
     lucroUnitario:+lucro.toFixed(2),
     desconto,
     deducoesImplicitasPct:deducoes,
-    fonteDeducoes:it.deducoesDisponiveis?'Base Barbaresco (PV REAL, CUSTO e LB)':'Sem campo equivalente no SSAS; margem bruta estimada'
+    fonteDeducoes:it.deducoesDisponiveis?'Base de preços - Menil (pre?o l?quido BH e custo AW)':'Sem campo equivalente no SSAS; margem bruta estimada'
   };
 }
 const LOJAS_MENIL_META=(()=>{
@@ -1014,7 +1199,8 @@ function avaliarRemanejamento(it){
   const vmdCotia=Number(baseAnalise(it).vmd)||0;
   const reservaCotia=Math.max(CFG.estoqueBaixoUn,Math.ceil(vmdCotia*DIAS_MES));
   const disponivelCotia=Math.max(0,Math.floor((Number(it&&it.stk)||0)-reservaCotia));
-  const coberturaAlvoDias=CFG.metaDias*0.75;
+  const meta=metaEstoqueNum();
+  const coberturaAlvoDias=meta==null?null:meta*0.75;
   const mesesParaCoberturaAlvo=coberturaAlvoDias/DIAS_MES;
   const historicoDisponivel=lojas.some(l=>l.temVendasPayload);
 
@@ -1033,7 +1219,7 @@ function avaliarRemanejamento(it){
     else if(l.vendas12m>0)score+=15;
     score+=Math.round(consistencia*20);
     if(l.vendasMesAtual>0)score+=10;
-    if(coberturaDias!=null&&coberturaDias<CFG.metaDias)score+=20;
+    if(meta!=null&&coberturaDias!=null&&coberturaDias<meta)score+=20;
     if(coberturaDias!=null&&coberturaDias<60)score+=5;
     if(l.estoque<=0&&demandaMensal>0)score+=5;
     score=Math.min(100,score);
@@ -1063,7 +1249,8 @@ function avaliarRemanejamento(it){
   const melhor=recomendadas[0]||null;
   const algumaDemanda=avaliadas.some(l=>l.vendas12m>0);
   const algumaDemandaRecente=avaliadas.some(l=>l.vendas3m>0);
-  const temExcesso=diasEstoque(it)>CFG.metaDias||excessoRS(it)>0;
+  const exc=excessoRS(it);
+  const temExcesso=(meta!=null&&diasEstoque(it)>meta)||(exc!=null&&exc>0);
   const ajustePreco=calcularAjustePreco(it);
 
   let recomendacao='MANTER';
@@ -1268,7 +1455,11 @@ document.querySelectorAll('#nav a').forEach(a=>{a.setAttribute('tabindex','0');a
 function updateCounters(){
   const base=itensDaFamilia();
   const risco=base.filter(it=>['critico','alto','moderado'].includes(classifica(it))).length;
-  document.getElementById('cRisco').textContent=risco;
+  const badge=document.getElementById('cRisco');
+  // badge acompanha a tabela: mostra o total de SKUs do escopo; o total em risco
+  // permanece disponível como tooltip para não perder a leitura operacional.
+  badge.textContent=base.length;
+  badge.title=`${INT(base.length)} SKUs no escopo · ${INT(risco)} em risco (crítico/alto/moderado)`;
   const aprovados=decisionLog.filter(d=>(d.status==='Aprovado'||d.status==='Editado')&&d.precoAprovado!=null&&(!familiaFoco||d.cat===familiaFoco)).length;
   document.getElementById('cApr').textContent=aprovados;
 }
@@ -1281,7 +1472,7 @@ function render(){
   if(viewAtual==='geral') v.innerHTML=viewGeral();
   else if(viewAtual==='risco') v.innerHTML=viewRisco();
   else if(viewAtual==='aprovacao') v.innerHTML=viewAprovacao();
-  else if(viewAtual==='regras') v.innerHTML=viewRegras();
+  else if(viewAtual==='regras'){ v.innerHTML=viewRegras(); bindRegras(); }
   updateCounters();
   bindTable();
 }
@@ -1291,7 +1482,15 @@ function kpis(){
   const base=itensDaFamilia();
   const criticos=base.filter(it=>classifica(it)==='critico').length;
   const estoqueTotalRS=base.reduce((a,it)=>a+it.estoqueRS,0);
-  const excessoTotalRS=base.reduce((a,it)=>a+excessoRS(it),0);
+  const meta=metaEstoqueNum();
+  const excessoTotalRS=meta==null?null:base.reduce((a,it)=>a+(excessoRS(it)||0),0);
+  // Capital sem DDE: estoque financeiro de itens sem cobertura calculável.
+  // Esses itens entram no excesso pela fórmula de [Medidas] (com CMV = 0,
+  // o saldo integral vira excesso) e são acompanhados pela previsão de movimento.
+  const semDdeItens=base.filter(it=>ddeItem(it)==null);
+  const capitalSemDdeRS=semDdeItens.reduce((a,it)=>a+(Number(it.estoqueRS)||0),0);
+  const parados12m=base.filter(it=>parado12m(it));
+  const capitalParadoRS=parados12m.reduce((a,it)=>a+(Number(it.estoqueRS)||0),0);
   const itensComPrecoReferencia=base.filter(it=>temDadosPricing(it) && margemItem(it)!=null);
   const estoqueComPrecoReferencia=itensComPrecoReferencia.reduce((a,it)=>a+it.estoqueRS,0);
   const margemGeral=estoqueComPrecoReferencia>0
@@ -1299,9 +1498,11 @@ function kpis(){
     : 0;
   return `<div class="kstrip">
     <div class="kbox"><div class="kl">Estoque total</div><div class="kv num">${BRL(estoqueTotalRS)}</div><div class="k-hint">Valor em estoque no escopo</div></div>
-    <div class="kbox"><div class="kl"><i style="background:var(--hi-mark)"></i>Excesso total</div><div class="kv num">${BRL(excessoTotalRS)}</div><div class="k-hint">Acima da cobertura de referência</div></div>
+    <div class="kbox"><div class="kl"><i style="background:var(--hi-mark)"></i>Excesso total</div><div class="kv num">${excessoTotalRS==null?'—':BRL(excessoTotalRS)}</div><div class="k-hint">${meta==null?'Meta inválida — cálculo indisponível':'_R$ Estoque Disp − ('+meta+' dias × R$ CMV / 30)'}</div></div>
+    <div class="kbox"><div class="kl"><i style="background:var(--att-mark)"></i>Capital sem DDE</div><div class="kv num">${BRL(capitalSemDdeRS)}</div><div class="k-hint">${semDdeItens.length} SKUs sem cobertura — acompanhar na previsão por movimento</div></div>
     <div class="kbox click" role="button" tabindex="0" onclick="setFiltroRisco('critico')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setFiltroRisco('critico')}"><div class="kl"><i style="background:var(--hi-mark)"></i>SKUs em risco crítico</div><div class="kv num">${criticos}</div><div class="k-hint">Clique para abrir a fila crítica</div></div>
-    <div class="kbox"><div class="kl">Margem ponderada</div><div class="kv num">${itensComPrecoReferencia.length?PCTn(margemGeral):'—'}</div><div class="k-hint">Itens com pricing válido na Base Barbaresco ou fallback SSAS</div></div>
+    <div class="kbox click" role="button" tabindex="0" onclick="setFiltroParados12m()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setFiltroParados12m()}"><div class="kl"><i style="background:var(--hi-mark)"></i>Sem venda há mais de 12 meses</div><div class="kv num">${parados12m.length}</div><div class="k-hint">${BRL(capitalParadoRS)} em estoque · clique para ver a fila</div></div>
+    <div class="kbox"><div class="kl">Margem ponderada</div><div class="kv num">${itensComPrecoReferencia.length?PCTn(margemGeral):'—'}</div><div class="k-hint">Itens com pricing válido na Base de preços - Menil ou fallback SSAS</div></div>
   </div>`;
 }
 /* Tabela principal de itens que exigem atenção */
@@ -1310,16 +1511,18 @@ let ordem={campo:'risco',dir:-1};
 function limparFiltros(){filtros={busca:'',regional:'',risco:'',categoria:''};ordem={campo:'risco',dir:-1};render();}
 function valorOrdenacao(){if(ordem.campo==='stk'&&ordem.dir===-1)return 'estoqueMaior';if(ordem.campo==='stk'&&ordem.dir===1)return 'estoqueMenor';if(ordem.campo==='estoqueRS')return 'valorEstoque';if(ordem.campo==='excesso')return 'excesso';return 'prioridade';}
 function setFiltroRisco(tipo){ navigate('risco'); filtros.risco = (tipo==='risco'||tipo==='critico')?tipo:''; render(); }
+function setFiltroParados12m(){ navigate('risco'); filtros.risco='parado12m'; render(); }
 
 function itensFiltrados(){
   let rows=itensDaFamilia().map(it=>({it,risco:classifica(it),sug:sugerir(it)}));
-  // na fila principal, saudáveis ficam fora (a não ser filtro "todos")
-  rows=rows.filter(r=>r.risco!=='normal' || filtros.risco==='todos' || !temDadosPricing(r.it));
+  // todos os SKUs do escopo aparecem por padrão; use o filtro de risco
+  // para restringir a crítico/alto/moderado/etc. quando necessário.
   if(filtros.busca){const q=filtros.busca.toLowerCase();rows=rows.filter(r=>(r.it.codigo+' '+r.it.nome).toLowerCase().includes(q));}
   if(filtros.regional)rows=rows.filter(r=>r.it.regional===filtros.regional);
   if(filtros.categoria)rows=rows.filter(r=>r.it.categoria===filtros.categoria);
   if(filtros.risco&&filtros.risco!=='todos'){
     if(filtros.risco==='risco')rows=rows.filter(r=>['critico','alto','moderado'].includes(r.risco));
+    else if(filtros.risco==='parado12m')rows=rows.filter(r=>parado12m(r.it));
     else rows=rows.filter(r=>r.risco===filtros.risco);
   }
   const ordP={critico:6,alto:5,moderado:4,atencao:3,normal:2,semdados:1};
@@ -1367,6 +1570,7 @@ function tabelaItens(){
   const body=rows.map(({it,risco,sug},i)=>{
     const R=RISCO[risco];
     const exc=excessoRS(it);
+    const clsEstoque=classificacaoEstoque(it);
     const pos = rankeando && ['critico','alto','moderado'].includes(risco) ? `<b class="rank-n">${i+1}</b> ` : '';
     const ap=acaoPreco(it,sug);
     return `<tr data-code="${it.codigo}" tabindex="0" aria-label="Abrir análise de ${it.nome}">
@@ -1376,7 +1580,8 @@ function tabelaItens(){
       <td class="r num">${it.stk}</td>
       <td class="r num">${(()=>{const b=baseAnalise(it);return N2(b.vmd)+(b.fonte==='similares'?'<span style="color:var(--att)" title="estimado por semelhantes"> *</span>':'');})()}</td>
       <td class="r num">${Math.round(diasEstoque(it))}d</td>
-      <td class="r num" style="color:${exc>0?'var(--hi)':'var(--ink-4)'};font-weight:${exc>0?'600':'400'}">${exc>0?BRL(exc):'—'}</td>
+      <td class="r num" style="color:${exc>0?'var(--hi)':'var(--ink-4)'};font-weight:${exc>0?'600':'400'}">${excessoFormatado(it)}</td>
+      <td class="c" title="Classificação pela regra oficial (meta ${metaEstoqueNum()==null?'inválida':metaEstoqueNum()+' dias'})"><span class="pill ${clsEstoque==='Excesso acima da meta'?'p-hi':clsEstoque==='Dentro da meta'?'p-ok':'p-att'}"><i></i>${clsEstoque}</span></td>
       <td class="r num" title="Fonte do custo/preço: ${fontePricingLabel(it)}">${margemItem(it)==null?'—':PCTn(margemItem(it))}</td>
       <td class="c"><span class="pill ${R.cls}"><i></i>${R.emoji} ${R.lbl}</span></td>
       <td class="r num">${ap.precoTxt}</td>
@@ -1392,12 +1597,13 @@ function tabelaItens(){
       <th class="r sort-h" data-s="vmd">VMD <span class="ar">${arrow('vmd')}</span></th>
       <th class="r sort-h" data-s="cobertura">Cobertura <span class="ar">${arrow('cobertura')}</span></th>
       <th class="r sort-h" data-s="excesso">Excesso R$ <span class="ar">${arrow('excesso')}</span></th>
+      <th class="c">Classificação de estoque</th>
       <th class="r">Margem</th>
       <th class="c">Risco</th>
       <th class="r">Alternativa de pricing</th>
       <th class="c">Ação</th>
     </tr></thead>
-    <tbody>${body||'<tr><td colspan="11" class="empty">Nenhum item nesse filtro.</td></tr>'}</tbody></table></div>
+    <tbody>${body||'<tr><td colspan="12" class="empty">Nenhum item nesse filtro.</td></tr>'}</tbody></table></div>
   </div>`;
 }
 function filterBar(){
@@ -1416,6 +1622,7 @@ function filterBar(){
         <option value="moderado" ${filtros.risco==='moderado'?'selected':''}>🟡 Moderado</option>
         <option value="atencao" ${filtros.risco==='atencao'?'selected':''}>🟡 Atenção</option>
         <option value="semdados" ${filtros.risco==='semdados'?'selected':''}>⚪ Sem histórico</option>
+        <option value="parado12m" ${filtros.risco==='parado12m'?'selected':''}>⏳ Sem venda > 12 meses</option>
         <option value="todos" ${filtros.risco==='todos'?'selected':''}>Todos (inclui saudáveis)</option>
       </select>
       <select class="sel sort-select" id="fOrdenacao" aria-label="Ordenar itens">
@@ -1480,6 +1687,9 @@ function openDrawer(code){
   const risco=classifica(it), R=RISCO[risco], sug=sugerir(it);
   const bAnalise=baseAnalise(it);
   const rem=sug.remanejamento||avaliarRemanejamento(it);
+  const meta=metaEstoqueNum();
+  const exc=excessoRS(it);
+  const clsEstoque=classificacaoEstoque(it);
   const minimo=sug.precoMinimo;
   const lojasRows=rem.lojas.map(l=>{
     const hist=l.vendasMensais.length
@@ -1532,14 +1742,17 @@ function openDrawer(code){
           <div><span>Estoque atual</span><b>${INT(it.stk)} un</b></div>
           <div><span>Cobertura</span><b>${Math.round(diasEstoque(it))} dias</b></div>
           <div><span>VMD</span><b>${N2(bAnalise.vmd)} un/dia</b></div>
-          <div><span>Excesso</span><b style="color:${excessoRS(it)>0?'var(--hi)':'var(--ok)'}">${BRL(excessoRS(it))}</b></div>
+          <div><span>Excesso</span><b style="color:${exc>0?'var(--hi)':'var(--ok)'}">${excessoFormatado(it)}</b></div>
         </div><div class="kvs">
+        <div class="kv"><span class="k">Meta de estoque</span><span class="v num">${meta==null?'Inválida':meta+' dias'}</span></div>
+        <div class="kv"><span class="k">Classificação de estoque</span><span class="v">${clsEstoque}</span></div>
+        <div class="kv"><span class="k">Previsão por movimento</span><span class="v">${classificacaoMovimento(it)}</span></div>
         <div class="kv"><span class="k">Preço atual cheio</span><span class="v num">${precoOuAviso(it)}</span></div>
         <div class="kv"><span class="k">Preço líquido atual</span><span class="v num">${precoLiquidoItem(it)==null?'Não localizado':BRL(precoLiquidoItem(it))}</span></div>
         <div class="kv"><span class="k">Custo unitário</span><span class="v num">${it.custo==null?'—':BRL(it.custo)}</span></div>
         <div class="kv"><span class="k">Margem atual</span><span class="v num">${margemOuAviso(it)}</span></div>
         <div class="kv"><span class="k">Lucro unitário atual</span><span class="v num">${lucroAtual==null?'—':BRL(lucroAtual)}</span></div>
-        <div class="kv"><span class="k">Validação do preço</span><span class="v">${it.precoEncontradoPlanilha?'Base Barbaresco · CÓD '+it.codigoPlanilha:(it.precoEncontradoBanco?'Fallback SSAS · preço bruto e custo de estoque':(it.custoEncontradoBanco?'Fallback SSAS · custo localizado; preço bruto não encontrado':(it.fontePricing==='AGUARDANDO_FALLBACK_SSAS'?'Não localizado na Base Barbaresco · consulta SSAS pendente':'Não localizado na Base Barbaresco nem no SSAS')))}</span></div>
+        <div class="kv"><span class="k">Validação do preço</span><span class="v">${it.precoEncontradoPlanilha?'Base de preços - Menil · CÓD '+it.codigoPlanilha:(it.precoEncontradoBanco?'Fallback SSAS · preço bruto e custo de estoque':(it.custoEncontradoBanco?'Fallback SSAS · custo localizado; preço bruto não encontrado':(it.fontePricing==='AGUARDANDO_FALLBACK_SSAS'?'Não localizado na Base de preços - Menil · consulta SSAS pendente':'Não localizado na Base de preços - Menil nem no SSAS')))}</span></div>
         <div class="kv"><span class="k">Fonte do pricing</span><span class="v">${fontePricingLabel(it)} · ${it.precoFonte}</span></div>
         <div class="kv"><span class="k">Origem do custo</span><span class="v">${it.custoFonte}</span></div>
         <div class="kv"><span class="k">Base de análise</span><span class="v"><span class="base-tag base-${bAnalise.fonte}">${bAnalise.rotulo}</span></span></div>
@@ -1551,11 +1764,11 @@ function openDrawer(code){
       <div class="block" id="drawerCapital"><div class="block-h">Capital em estoque</div>
         <div class="risk-money">
           <div class="rm-cell"><div class="rm-l">Estoque atual</div><div class="rm-v">${BRL(it.estoqueRS)}</div></div>
-          <div class="rm-cell"><div class="rm-l">Estoque de referência (${CFG.metaDias}d)</div><div class="rm-v" style="color:var(--ok)">${BRL(estoqueIdealRS(it))}</div></div>
-          <div class="rm-cell"><div class="rm-l">Excesso calculado</div><div class="rm-v" style="color:${excessoRS(it)>0?'var(--hi)':'var(--ink-3)'}">${excessoRS(it)>0?BRL(excessoRS(it)):'R$ 0,00'}</div></div>
-          <div class="rm-cell"><div class="rm-l">% acima da referência</div><div class="rm-v" style="color:${excessoRS(it)>0?'var(--hi)':'var(--ink-3)'}">${PCTn(it.estoqueRS>0?excessoRS(it)/it.estoqueRS:0)}</div></div>
+          <div class="rm-cell"><div class="rm-l">Estoque de referência (${meta==null?'meta inválida':meta+'d'})</div><div class="rm-v" style="color:var(--ok)">${meta==null?'—':BRL(estoqueIdealRS(it))}</div></div>
+          <div class="rm-cell"><div class="rm-l">Excesso calculado</div><div class="rm-v" style="color:${exc>0?'var(--hi)':'var(--ink-3)'}">${excessoFormatado(it)}</div></div>
+          <div class="rm-cell"><div class="rm-l">% acima da referência</div><div class="rm-v" style="color:${exc>0?'var(--hi)':'var(--ink-3)'}">${exc>0&&it.estoqueRS>0?PCTn(exc/it.estoqueRS):'—'}</div></div>
         </div>
-        ${excessoRS(it)>0?`<div class="rm-bar"><span style="width:${Math.min(100,Math.round(excessoRS(it)/it.estoqueRS*100))}%"></span></div>`:''}
+        ${exc>0&&it.estoqueRS>0?`<div class="rm-bar"><span style="width:${Math.min(100,Math.round(exc/it.estoqueRS*100))}%"></span></div>`:''}
       </div>
 
       <div class="block" id="drawerLojas"><div class="block-h">Comparação nas outras lojas próprias da Menil</div>
@@ -1725,7 +1938,8 @@ function viewRegras(){
       <div class="principle" style="margin-top:12px"><b>Fórmula do preço cheio mínimo:</b><br>Preço cheio = Custo unitário ÷ (1 − margem mínima) ÷ ${LIQUIDO.toFixed(2)}<br><span>O fator ${LIQUIDO.toFixed(2)} considera o desconto comercial padrão aplicado para chegar ao preço líquido.</span></div>
     </div>
     <div class="rcard"><div class="block-h">Estoque e giro (modelo BI · mês 30d)</div>
-      ${rowN('rMetaDias','Meta de estoque',CFG.metaDias,'dias','Referência interna para cálculo de excesso de estoque')}
+      ${rowN('rMetaDias','Meta de estoque',metaEstoqueNum()==null?'':metaEstoqueNum(),'dias','Aplicada ao excesso financeiro e à classificação; recálculo imediato ao alterar')}
+      <div class="k-hint" id="avisoMeta" style="margin:-6px 0 10px"></div>
       ${rowN('rDdeAtencao','DDE de risco alto',CFG.ddeAtencao,'dias','Dias de estoque acima disto = risco alto')}
       ${rowN('rGiroBaixo','Giro baixo',CFG.giroBaixo,'×/mês','Abaixo disto o giro é considerado baixo')}
       ${rowN('rGiroAlto','Giro alto',CFG.giroAlto,'×/mês','Acima disto o giro é considerado saudável')}
@@ -1740,7 +1954,7 @@ function viewRegras(){
       ${rowN('rAceleracao','Limite de aceleração da demanda',(CFG.aceleracaoForte*100).toFixed(2),'%','Acima deste crescimento, a recomendação automática de remanejo exige revisão')}
     </div>
   </div>
-  <div class="principle"><b>Regra de pricing:</b> o preço mínimo é calculado a partir do custo unitário e da margem mínima configurada, considerando o fator de preço líquido. <b>Regra de remanejo:</b> comparar estoque, giro e curva das demais lojas próprias Menil; a transferência só é sugerida quando houver demanda na loja de destino e quantidade transferível em Cotia, preservando a reserva mínima. Nenhuma movimentação é executada pelo dashboard.</div>
+  <div class="principle"><b>Regra de estoque:</b> dias de estoque = _R$ Estoque Disp / R$ CMV × 30 e excesso financeiro = _R$ Estoque Disp − (Meta de estoque × (R$ CMV / 30)), limitado a zero. Ambos usam os campos de [Medidas] do cubo; a meta é a configurada acima. A classificação segue as 10 condições oficiais na ordem definida. <b>Regra de pricing:</b> o preço mínimo é calculado a partir do custo unitário e da margem mínima configurada, considerando o fator de preço líquido. <b>Regra de remanejo:</b> comparar estoque, giro e curva das demais lojas próprias Menil; a transferência só é sugerida quando houver demanda na loja de destino e quantidade transferível em Cotia, preservando a reserva mínima. Nenhuma movimentação é executada pelo dashboard.</div>
   <div style="margin-top:16px;display:flex;gap:9px">
     <button class="tb-btn primary" onclick="salvarRegras()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Salvar regras</button>
     <button class="tb-btn" onclick="restaurarRegras()">Restaurar padrão</button>
@@ -1750,6 +1964,12 @@ function salvarRegras(){
   const g=id=>parseFloat(document.getElementById(id).value);
   const mm=g('rMargMin')/100;
   if(!Number.isFinite(mm)||mm<0||mm>0.9){toast('Margem mínima inválida','rej');return;}
+
+  const rawMeta=document.getElementById('rMetaDias').value.trim();
+  const meta=Number(rawMeta);
+  if(rawMeta===''||!Number.isFinite(meta)||meta<=0){
+    toast('Meta de estoque inválida. Informe um número maior que zero.','rej');return;
+  }
 
   const rawEstoqueBaixo=document.getElementById('rEstoqueBaixo').value.trim();
   const rawVmdMin=document.getElementById('rVmdMin').value.trim();
@@ -1767,7 +1987,7 @@ function salvarRegras(){
   }
 
   CFG.margemMinima=mm;
-  CFG.metaDias=parseInt(document.getElementById('rMetaDias').value)||CFG.metaDias;
+  CFG.metaDias=meta;
   CFG.ddeAtencao=parseInt(document.getElementById('rDdeAtencao').value)||CFG.ddeAtencao;
   CFG.giroBaixo=g('rGiroBaixo')||CFG.giroBaixo;
   CFG.giroAlto=g('rGiroAlto')||CFG.giroAlto;
@@ -1778,6 +1998,40 @@ function salvarRegras(){
   limparCacheMotor(); cfgSave(); toast('Margem mínima e parâmetros de remanejo salvos','ok'); render();
 }
 function restaurarRegras(){ cfgReset(); limparCacheMotor(); toast('Regras restauradas'); render(); }
+
+/* A alteração da Meta de estoque recalcula excesso e classificação na hora,
+   sem exigir o clique em "Salvar regras". A aba Regras não é re-renderizada
+   durante a digitação para não perder o foco do campo. */
+function atualizarAvisoMeta(valida){
+  const el=document.getElementById('avisoMeta');
+  if(!el)return;
+  el.innerHTML=valida==null
+    ?'Meta inválida: informe um número maior que zero. Cálculos de excesso/classificação indisponíveis.'
+    :`Meta aplicada: ${valida} dias · excesso e classificação recalculados.`;
+  el.style.color=valida==null?'var(--hi)':'var(--ink-4)';
+}
+function bindRegras(){
+  const el=document.getElementById('rMetaDias');
+  if(!el)return;
+  atualizarAvisoMeta(metaEstoqueNum());
+  el.addEventListener('input',()=>{
+    const raw=el.value.trim();
+    const v=Number(raw);
+    const valido=raw!==''&&Number.isFinite(v)&&v>0;
+    CFG.metaDias=valido?v:NaN;
+    limparCacheMotor();
+    if(valido)cfgSave(); // nunca persistir NaN (JSON.stringify viraria null)
+    atualizarAvisoMeta(valido?v:null);
+    if(viewAtual!=='regras')render();
+  });
+  el.addEventListener('change',()=>{
+    const raw=el.value.trim(), v=Number(raw);
+    const valido=raw!==''&&Number.isFinite(v)&&v>0;
+    if(valido)el.value=String(v);
+    CFG.metaDias=valido?v:NaN;
+    limparCacheMotor(); if(valido)cfgSave(); render();
+  });
+}
 
 /* ============================================================
    HISTÓRICO DE DECISÕES

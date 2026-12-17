@@ -22,7 +22,9 @@
         python src\\extrator_newparts.py
         python src\\extrator_newparts.py --item 1106590     (imprime o item p/ conferir)
 
-    Fonte de preço primária: Base Barbaresco.xlsx; fallback apenas para SKUs ausentes via SSAS_ESTOQUE.
+    Fonte de preço primária: Base de preços - Menil.xlsx (chave de junção = ID_FORTBRAS/BU;
+    CÓD/C = código ERP exibido, PRE.CUS/AW = custo, PREVE4/BG = preço cheio, pvd com 20%/BH = preço líquido).
+    Margem = (BH - AW) / BH. Fallback SSAS apenas para identificadores sem correspondência válida.
     Saida: dados/dados_newparts.js (const RAW_NEWPARTS = {...};) lido pelo dashboard.
 """
 
@@ -55,7 +57,7 @@ N_MESES = 3                 # 3 meses completos; mês corrente é consultado à 
 DIAS_MES = 30
 LIQUIDO = 0.80
 OUT_JS = os.path.join(DIR_DADOS, 'dados_newparts.js')
-PLANILHA_REFERENCIA = os.path.join(DIR_DADOS, 'Base Barbaresco.xlsx')
+PLANILHA_REFERENCIA = os.path.join(DIR_DADOS, 'Base de preços - Menil.xlsx')
 OUT_AUDITORIA = os.path.join(DIR_DADOS, 'auditoria_precos_cotia.csv')
 CACHE_VALIDADE_DIAS = 7     # meses fechados podem ser revalidados semanalmente
 CACHE_VERSAO = 'v2'          # invalida caches da extração anterior e separa a nova fonte/consulta
@@ -311,16 +313,17 @@ def _normalizar_cabecalho(valor):
         return re.sub(r'[^A-Z0-9]', '', texto)
 
 
-def _cabecalho_base_barbaresco(valores):
+def _cabecalho_base_precos(valores):
+        """Identifica os cabeçalhos da Base de preços - Menil pelo nome (não por letra fixa)."""
         aliases = {
-            'COD': 'codigo',
             'CÓD': 'codigo',
+            'COD': 'codigo',
+            'ID_FORTBRAS': 'id_fortbras',
+            'PRE.CUS': 'custo',
             'CUSTO': 'custo',
             'PREVE4': 'preco_cheio',
-            'DESCONTO VENDA': 'desconto',
+            'PVD COM 20%': 'preco_liquido',
             'PV REAL': 'preco_liquido',
-            'LB': 'lucro',
-            '%MG': 'margem',
             'REFERÊNCIA': 'referencia',
             'LINHA/GRUPO': 'grupo',
         }
@@ -329,13 +332,13 @@ def _cabecalho_base_barbaresco(valores):
         for indice, valor in enumerate(valores):
             chave = normalizados.get(_normalizar_cabecalho(valor))
             if chave:
-                mapa[chave] = indice
-        obrigatorios = {'codigo', 'custo', 'preco_cheio', 'desconto', 'preco_liquido', 'lucro', 'margem'}
+                mapa.setdefault(chave, indice)
+        obrigatorios = {'id_fortbras', 'custo', 'preco_cheio', 'preco_liquido'}
         return mapa if obrigatorios.issubset(mapa) else None
 
 
-def _ler_linhas_base_barbaresco(caminho):
-        """Lê a Base Barbaresco pelo nome dos cabeçalhos, sem depender de letras fixas."""
+def _ler_linhas_base_precos(caminho):
+        """Lê a Base de preços - Menil pelo nome dos cabeçalhos, sem depender de letras fixas."""
         extensao = os.path.splitext(caminho)[1].lower()
         if extensao == '.csv':
             ultimo_erro = None
@@ -350,27 +353,27 @@ def _ler_linhas_base_barbaresco(caminho):
                             delimitador = ';'
                         linhas = list(csv.reader(arquivo, delimiter=delimitador))
                     for idx, linha in enumerate(linhas[:20]):
-                        mapa = _cabecalho_base_barbaresco(linha)
+                        mapa = _cabecalho_base_precos(linha)
                         if mapa:
                             return linhas[idx + 1:], mapa, None
-                    raise ValueError('Cabeçalhos exigidos não encontrados no CSV da Base Barbaresco.')
+                    raise ValueError('Cabeçalhos obrigatórios não encontrados no CSV da Base de preços - Menil.')
                 except UnicodeDecodeError as erro:
                     ultimo_erro = erro
             raise ValueError(f'Não foi possível ler a codificação do CSV: {ultimo_erro}')
 
         if extensao not in ('.xlsx', '.xlsm'):
-            raise ValueError('A Base Barbaresco deve estar em XLSX, XLSM ou CSV.')
+            raise ValueError('A Base de preços - Menil deve estar em XLSX, XLSM ou CSV.')
         try:
             from openpyxl import load_workbook
         except ImportError as erro:
-            raise ImportError('Instale openpyxl para ler a Base Barbaresco: pip install openpyxl') from erro
+            raise ImportError('Instale openpyxl para ler a Base de preços - Menil: pip install openpyxl') from erro
 
         workbook = load_workbook(caminho, read_only=True, data_only=True)
         candidatos = []
         for planilha in workbook.worksheets:
             header_info = None
             for linha_idx, linha in enumerate(planilha.iter_rows(min_row=1, max_row=min(planilha.max_row or 20, 20)), start=1):
-                mapa = _cabecalho_base_barbaresco([cel.value for cel in linha])
+                mapa = _cabecalho_base_precos([cel.value for cel in linha])
                 if mapa:
                     header_info = (linha_idx, mapa)
                     break
@@ -384,7 +387,7 @@ def _ler_linhas_base_barbaresco(caminho):
         if not candidatos:
             workbook.close()
             raise ValueError(
-                'Não encontrei os cabeçalhos CÓD, CUSTO, PREVE4, DESCONTO VENDA, PV REAL, LB e %MG na Base Barbaresco.'
+                'Não encontrei os cabeçalhos obrigatórios (ID_FORTBRAS, PRE.CUS, PREVE4, pvd com 20%) na Base de preços - Menil.'
             )
         _, nome_aba, registros, mapa = max(candidatos, key=lambda item: item[0])
         workbook.close()
@@ -399,7 +402,7 @@ def _taxa_decimal(valor, padrao=None):
 
 
 def carregar_precos_referencia(caminho=None):
-        """Carrega Base Barbaresco por CÓD e mantém custo, preço, desconto, LB e %MG da fonte."""
+        """Carrega a Base de preços - Menil por ID_FORTBRAS e calcula margem sobre o preço líquido (BH)."""
         pasta = DIR_DADOS
         if caminho is None:
             caminho = os.path.join(pasta, PLANILHA_REFERENCIA)
@@ -419,15 +422,15 @@ def carregar_precos_referencia(caminho=None):
                 'linhas_com_margem_informada_em_P': 0, 'base_disponivel': False,
             }
 
-        linhas, mapa, nome_aba = _ler_linhas_base_barbaresco(caminho)
+        linhas, mapa, nome_aba = _ler_linhas_base_precos(caminho)
         precos = {}
-        codigos_duplicados = set()
+        identificadores_duplicados = set()
         linhas_sem_codigo = 0
         linhas_invalidas = 0
 
         def valor_celula(linha, chave):
-            indice = mapa[chave]
-            if indice >= len(linha):
+            indice = mapa.get(chave)
+            if indice is None or indice >= len(linha):
                 return None, None
             celula = linha[indice]
             if hasattr(celula, 'value'):
@@ -435,37 +438,34 @@ def carregar_precos_referencia(caminho=None):
             return celula, None
 
         for linha in linhas:
-            codigo_bruto, formato_codigo = valor_celula(linha, 'codigo')
-            codigo = normalizar_codigo(codigo_bruto, formato_codigo)
-            if not codigo:
+            id_bruto, formato_id = valor_celula(linha, 'id_fortbras')
+            chave = normalizar_codigo(id_bruto, formato_id)
+            if not chave:
                 linhas_sem_codigo += 1
                 continue
-            if codigo in codigos_duplicados:
+            if chave in identificadores_duplicados:
                 continue
-            if codigo in precos:
-                precos.pop(codigo, None)
-                codigos_duplicados.add(codigo)
+            if chave in precos:
+                precos.pop(chave, None)
+                identificadores_duplicados.add(chave)
                 continue
 
+            codigo_bruto, formato_codigo = valor_celula(linha, 'codigo')
+            codigo = normalizar_codigo(codigo_bruto, formato_codigo)
             custo = numero_ptbr(valor_celula(linha, 'custo')[0])
             preco_cheio = numero_ptbr(valor_celula(linha, 'preco_cheio')[0])
-            desconto = _taxa_decimal(valor_celula(linha, 'desconto')[0], padrao=1 - LIQUIDO)
             preco_liquido = numero_ptbr(valor_celula(linha, 'preco_liquido')[0])
-            lucro = numero_ptbr(valor_celula(linha, 'lucro')[0])
-            margem_pct = percentual_planilha(valor_celula(linha, 'margem')[0])
+
+            # Desconto implícito e margem sobre o preço líquido (BH), conforme a nova base.
+            desconto = (
+                1 - (preco_liquido / preco_cheio)
+                if preco_cheio and preco_liquido and preco_cheio > 0
+                else 1 - LIQUIDO
+            )
+            lucro = round(preco_liquido - custo, 5) if preco_liquido is not None and custo is not None else None
+            margem_pct = (lucro / preco_liquido) * 100 if lucro is not None and preco_liquido else None
             referencia = txt(valor_celula(linha, 'referencia')[0]) if 'referencia' in mapa else ''
             grupo = txt(valor_celula(linha, 'grupo')[0]) if 'grupo' in mapa else ''
-
-            if preco_liquido is None and preco_cheio is not None and desconto is not None:
-                preco_liquido = arredondar_centavos(preco_cheio * (1 - desconto))
-            if lucro is None and preco_liquido is not None and custo is not None:
-                lucro = preco_liquido - custo
-            if margem_pct is None and preco_liquido and lucro is not None:
-                margem_pct = (lucro / preco_liquido) * 100
-
-            deducoes = None
-            if preco_liquido and lucro is not None and custo is not None:
-                deducoes = (preco_liquido - custo - lucro) / preco_liquido
 
             linha_valida = bool(
                 custo is not None and custo > 0
@@ -475,7 +475,8 @@ def carregar_precos_referencia(caminho=None):
             if not linha_valida:
                 linhas_invalidas += 1
 
-            precos[codigo] = {
+            precos[chave] = {
+                'id_fortbras': chave,
                 'codigo': codigo,
                 'referencia': referencia,
                 'grupo': grupo,
@@ -483,10 +484,10 @@ def carregar_precos_referencia(caminho=None):
                 'preco_cheio': arredondar_centavos(preco_cheio) if preco_cheio is not None else None,
                 'desconto': desconto,
                 'preco_liquido': arredondar_centavos(preco_liquido) if preco_liquido is not None else None,
-                'lucro': round(lucro, 5) if lucro is not None else None,
+                'lucro': lucro,
                 'margem_pct': margem_pct,
                 'margem': margem_pct / 100 if margem_pct is not None else None,
-                'deducoes_impliticas': deducoes,
+                'deducoes_impliticas': 0.0,
                 'linha_valida': linha_valida,
             }
 
@@ -496,31 +497,33 @@ def carregar_precos_referencia(caminho=None):
             'linhas_base': len(linhas),
             'linhas_cotia': len(linhas),
             'codigos_unicos_validos': sum(1 for r in precos.values() if r['linha_valida']),
-            'codigos_duplicados': len(codigos_duplicados),
+            'codigos_duplicados': len(identificadores_duplicados),
             'linhas_sem_codigo': linhas_sem_codigo,
             'linhas_com_valor_invalido': linhas_invalidas,
             'precos_liquidos_ajustados': 0,
             'margens_divergentes_da_coluna_P': 0,
-            'linhas_com_margem_informada_em_P': sum(1 for r in precos.values() if r['margem_pct'] is not None),
+            'linhas_com_margem_informada_em_P': 0,
             'base_disponivel': True,
+            'chave_juncao': 'ID_FORTBRAS (coluna BU da planilha)',
+            'regra_margem': '(BH - AW) / BH',
         }
-        return precos, codigos_duplicados, estatisticas
+        return precos, identificadores_duplicados, estatisticas
 
 
-def montar_dados_preco(codigo, custo_banco, preco_banco, precos_ref, codigos_duplicados):
-        """Prioriza Base Barbaresco; na ausência de correspondência válida, usa campos do SSAS."""
-        codigo = normalizar_codigo(codigo)
-        referencia = precos_ref.get(codigo)
-        status_base = 'CORRESPONDENCIA_UNICA_BASE_BARBARESCO'
+def montar_dados_preco(id_fortbras, custo_banco, preco_banco, precos_ref, codigos_duplicados):
+        """Prioriza Base de preços - Menil (ID_FORTBRAS/BU); sem correspondência válida, usa SSAS."""
+        chave = normalizar_codigo(id_fortbras)
+        referencia = precos_ref.get(chave)
+        status_base = 'CORRESPONDENCIA_UNICA_BASE_PRECOS_MENIL'
 
-        if codigo in codigos_duplicados:
+        if chave in codigos_duplicados:
             referencia = None
-            status_base = 'CODIGO_DUPLICADO_NA_BASE_BARBARESCO'
+            status_base = 'CODIGO_DUPLICADO_NA_BASE_PRECOS_MENIL'
         elif referencia is None:
-            status_base = 'NAO_ENCONTRADO_NA_BASE_BARBARESCO'
+            status_base = 'NAO_ENCONTRADO_NA_BASE_PRECOS_MENIL'
         elif not referencia.get('linha_valida'):
             referencia = None
-            status_base = 'VALORES_INVALIDOS_NA_BASE_BARBARESCO'
+            status_base = 'VALORES_INVALIDOS_NA_BASE_PRECOS_MENIL'
 
         custo_db = numero_ptbr(custo_banco)
         preco_db = numero_ptbr(preco_banco)
@@ -538,14 +541,14 @@ def montar_dados_preco(codigo, custo_banco, preco_banco, precos_ref, codigos_dup
                 'custoEncontradoBanco': False,
                 'precoFonte': os.path.basename(PLANILHA_REFERENCIA),
                 'custoFonte': os.path.basename(PLANILHA_REFERENCIA),
-                'fontePricing': 'BASE_BARBARESCO',
+                'fontePricing': 'BASE_PRECOS_MENIL',
                 'precoReferenciaStatus': status_base,
                 'codigoPlanilha': referencia['codigo'],
                 'custo': round(referencia['custo'], 2),
                 'descontoVenda': referencia['desconto'] if referencia['desconto'] is not None else desconto_padrao,
                 'lucroReferencia': referencia['lucro'],
                 'deducoesImplicitasPct': referencia['deducoes_impliticas'],
-                'deducoesDisponiveis': referencia['deducoes_impliticas'] is not None,
+                'deducoesDisponiveis': True,
             }
 
         tem_custo_db = custo_db is not None and custo_db > 0
@@ -574,11 +577,11 @@ def montar_dados_preco(codigo, custo_banco, preco_banco, precos_ref, codigos_dup
             'custo': round(custo_db, 2) if tem_custo_db else None,
             'descontoVenda': desconto_padrao,
             'lucroReferencia': lucro_db,
-            # O SSAS atual não fornece uma dedução equivalente ao campo LB/%MG da Base Barbaresco.
-            # O fallback calcula margem bruta com dedução adicional zero e informa essa limitação no HTML.
+            # O SSAS não fornece preço líquido equivalente ao da planilha Menil; fallback usa desconto padrão.
             'deducoesImplicitasPct': 0.0,
             'deducoesDisponiveis': False,
         }
+
 
 def salvar_auditoria_precos(linhas):
         """Gera um CSV de auditoria comparando o preço legado do banco com a referência Excel."""
@@ -587,9 +590,9 @@ def salvar_auditoria_precos(linhas):
         colunas = [
             'codigo_produto_banco', 'codigo_produto_planilha', 'id_fortbras',
             'status_correspondencia', 'fonte_preco_final', 'preco_banco_dados',
-            'custo_banco_unitario', 'custo_aplicado', 'preco_cheio_base_barbaresco',
-            'desconto_base_barbaresco', 'preco_liquido_base_barbaresco',
-            'lucro_LB_base_barbaresco', 'margem_MG_base_barbaresco',
+            'custo_banco_unitario', 'custo_aplicado', 'preco_cheio_base_menil',
+            'desconto_base_menil', 'preco_liquido_base_menil',
+            'lucro_base_menil', 'margem_base_menil',
             'deducoes_implicitas_base', 'preco_cheio_aplicado',
             'preco_liquido_aplicado', 'lucro_aplicado', 'margem_aplicada'
         ]
@@ -605,6 +608,23 @@ def para_data(v):
         if isinstance(v, datetime.date):
             return v
         return datetime.date.fromisoformat(str(v)[:10])
+
+
+def data_mais_recente(a, b):
+        """Maior data entre duas vindas do SSAS; None se ambas estiverem vazias.
+
+        Usada quando um ID_FORTBRAS aparece em mais de um CD_PRODUTO: a data
+        de movimento mais recente representa o SKU como um todo.
+        """
+        datas = []
+        for valor in (a, b):
+            if valor is None or valor == '':
+                continue
+            try:
+                datas.append(para_data(valor))
+            except (ValueError, TypeError):
+                continue
+        return max(datas).isoformat() if datas else None
 
 
 def somar_meses(ano, mes, delta):
@@ -844,12 +864,16 @@ def buscar_estoque(P, snap):
         TREATAS({{{dax_str(MARCA)}}}, DIM_MARCA_PRODUTO[DS_MARCA]),
 
         "vlr",          SUM(FAT_ESTOQUE_RUPTURA[Vlr_Estoque]),
+        "estoqueMed",   'Medidas'[_R$ Estoque Disp],
         "qtd",          SUM(FAT_ESTOQUE_RUPTURA[EstoqueQuantItem]),
         "portfolio",    SUM(FAT_ESTOQUE_RUPTURA[Portfolio]),
         "cmv3m",        SUM(FAT_ESTOQUE_RUPTURA[CMV_FINAL]),
+        "cmvMed",       'Medidas'[_R$ CMV],
         "cmv12m",       SUM(FAT_ESTOQUE_RUPTURA[CMV_12M]),
         "mdmotor",      SUM(FAT_ESTOQUE_RUPTURA[MdMotor_Ponderada]),
         "bloq",         MAX(FAT_ESTOQUE_RUPTURA[ProdutoBloqueioCompra]),
+        "ultimaCompra", MAX(FAT_ESTOQUE_RUPTURA[MovimentoDataUltimaCompra]),
+        "ultimaVenda",  MAX(FAT_ESTOQUE_RUPTURA[MovimentoDataUltimaVenda]),
         "diasEstoque", [_DIAS DE ESTOQUE]
     ),
     [qtd] > 0
@@ -872,12 +896,16 @@ def buscar_estoque(P, snap):
         TREATAS({{{dax_str(LOJA)}}}, DIM_Empresa[NM_APELIDO]),
 
         "vlr",          SUM(FAT_ESTOQUE_RUPTURA[Vlr_Estoque]),
+        "estoqueMed",   'Medidas'[_R$ Estoque Disp],
         "qtd",          SUM(FAT_ESTOQUE_RUPTURA[EstoqueQuantItem]),
         "portfolio",    SUM(FAT_ESTOQUE_RUPTURA[Portfolio]),
         "cmv3m",        SUM(FAT_ESTOQUE_RUPTURA[CMV_FINAL]),
+        "cmvMed",       'Medidas'[_R$ CMV],
         "cmv12m",       SUM(FAT_ESTOQUE_RUPTURA[CMV_12M]),
         "mdmotor",      SUM(FAT_ESTOQUE_RUPTURA[MdMotor_Ponderada]),
         "bloq",         MAX(FAT_ESTOQUE_RUPTURA[ProdutoBloqueioCompra]),
+        "ultimaCompra", MAX(FAT_ESTOQUE_RUPTURA[MovimentoDataUltimaCompra]),
+        "ultimaVenda",  MAX(FAT_ESTOQUE_RUPTURA[MovimentoDataUltimaVenda]),
         "diasEstoque", [_DIAS DE ESTOQUE],
     ),
     [qtd] > 0
@@ -893,8 +921,6 @@ def buscar_estoque(P, snap):
         out = {}
         multi_cd = 0
         for r in rows:
-            if r.get('estoqueRS') is not None:
-                estoque_rs_medida = num(r.get('estoqueRS'))
             cid = txt(r.get('CD_IDFORTBRAS'))
             if not cid:
                 continue
@@ -905,24 +931,36 @@ def buscar_estoque(P, snap):
         'agrupador': txt(r.get('DS_AGRUPADOR')),
         'curva_contabil': txt(r.get('CD_CURVA_CONTABIL')),
         'vlr': 0.0,
+        'estoque_med': 0.0,
         'qtd': 0.0,
         'portfolio': 0.0,
         'cmv3m': 0.0,
+        'cmv_med': 0.0,
         'cmv12m': 0.0,
         'mdmotor': 0.0,
         'bloq': 0,
         'dias_estoque': num(r.get('diasEstoque')),
+        'ultima_compra': None,
+        'ultima_venda': None,
     }
                 item = out[cid]
             else:
                 multi_cd += 1   # mesmo ID Fortbras com 2+ CD_PRODUTO: soma
             item['vlr'] += num(r.get('vlr'))
+            item['estoque_med'] += num(r.get('estoqueMed'))
             item['qtd'] += num(r.get('qtd'))
             item['portfolio'] += num(r.get('portfolio'))
             item['cmv3m'] += num(r.get('cmv3m'))
+            item['cmv_med'] += num(r.get('cmvMed'))
             item['cmv12m'] += num(r.get('cmv12m'))
             item['mdmotor'] += num(r.get('mdmotor'))
             item['bloq'] = max(item['bloq'], int(num(r.get('bloq'))))
+            item['ultima_compra'] = data_mais_recente(
+                item.get('ultima_compra'), r.get('ultimaCompra')
+            )
+            item['ultima_venda'] = data_mais_recente(
+                item.get('ultima_venda'), r.get('ultimaVenda')
+            )
         print(f'  {len(out)} itens com estoque > 0'
             + (f' ({multi_cd} linhas extras de ID Fortbras com mais de um CD_PRODUTO foram somadas)' if multi_cd else ''))
         return out
@@ -1895,9 +1933,8 @@ def main():
             f"{estatisticas_ref['codigos_duplicados']} códigos duplicados."
         )
         print(
-            f"[PREÇOS] Regras recalculadas: O = N x 80%; P = (O - M) / O. "
-            f"O ajustado em {estatisticas_ref['precos_liquidos_ajustados']} linha(s); "
-            f"P divergente em {estatisticas_ref['margens_divergentes_da_coluna_P']} linha(s)."
+            f"[PREÇOS] Regra aplicada: margem = (BH - AW) / BH; junção por ID_FORTBRAS (BU). "
+            f"Chave: {estatisticas_ref.get('chave_juncao', 'ID_FORTBRAS')}."
         )
 
         P = carregar_pyadomd()
@@ -2047,18 +2084,18 @@ def main():
             codigo_produto = normalizar_codigo(e.get('cd_produto')) or normalizar_codigo(cid)
             preco_banco = num(preco_tab.get(cid), default=None)
             dados_preco = montar_dados_preco(
-                codigo_produto,
+                cid,
                 custo_banco,
                 preco_banco,
                 precos_ref,
                 codigos_duplicados_ref
             )
             if dados_preco['fontePricing'] == 'BANCO_DADOS':
-                itens_fallback_banco.append(codigo_produto)
+                itens_fallback_banco.append(normalizar_codigo(cid))
             elif dados_preco['fontePricing'] == 'SEM_FONTE':
-                itens_sem_fonte_preco.append(codigo_produto)
+                itens_sem_fonte_preco.append(normalizar_codigo(cid))
 
-            referencia_preco = precos_ref.get(codigo_produto)
+            referencia_preco = precos_ref.get(normalizar_codigo(cid))
             diferenca_preco = None
             if (referencia_preco and referencia_preco.get('linha_valida') and preco_banco is not None):
                 diferenca_preco = round(preco_banco - referencia_preco['preco_cheio'], 2)
@@ -2073,11 +2110,11 @@ def main():
                 'preco_banco_dados': formatar_brl(preco_banco) if preco_banco is not None else '',
                 'custo_banco_unitario': formatar_brl(custo_banco) if custo_banco is not None else '',
                 'custo_aplicado': formatar_brl(dados_preco['custo']) if dados_preco['custo'] is not None else '',
-                'preco_cheio_base_barbaresco': formatar_brl(referencia_preco['preco_cheio']) if referencia_preco and referencia_preco.get('linha_valida') else '',
-                'desconto_base_barbaresco': f"{referencia_preco['desconto']:.4f}" if referencia_preco and referencia_preco.get('desconto') is not None else '',
-                'preco_liquido_base_barbaresco': formatar_brl(referencia_preco['preco_liquido']) if referencia_preco and referencia_preco.get('linha_valida') else '',
-                'lucro_LB_base_barbaresco': formatar_brl(referencia_preco['lucro']) if referencia_preco and referencia_preco.get('lucro') is not None else '',
-                'margem_MG_base_barbaresco': f"{referencia_preco['margem_pct']:.2f}%" if referencia_preco and referencia_preco.get('margem_pct') is not None else '',
+                'preco_cheio_base_menil': formatar_brl(referencia_preco['preco_cheio']) if referencia_preco and referencia_preco.get('linha_valida') else '',
+                'desconto_base_menil': f"{referencia_preco['desconto']:.4f}" if referencia_preco and referencia_preco.get('desconto') is not None else '',
+                'preco_liquido_base_menil': formatar_brl(referencia_preco['preco_liquido']) if referencia_preco and referencia_preco.get('linha_valida') else '',
+                'lucro_base_menil': formatar_brl(referencia_preco['lucro']) if referencia_preco and referencia_preco.get('lucro') is not None else '',
+                'margem_base_menil': f"{referencia_preco['margem_pct']:.2f}%" if referencia_preco and referencia_preco.get('margem_pct') is not None else '',
                 'deducoes_implicitas_base': f"{referencia_preco['deducoes_impliticas']:.6f}" if referencia_preco and referencia_preco.get('deducoes_impliticas') is not None else '',
                 'preco_cheio_aplicado': formatar_brl(dados_preco['preco']) if dados_preco['preco'] is not None else '',
                 'preco_liquido_aplicado': formatar_brl(dados_preco['precoLiquidoReferencia']) if dados_preco['precoLiquidoReferencia'] is not None else '',
@@ -2186,6 +2223,8 @@ def main():
                 'abc': 'B',
                 'curvaReg': e['curva_contabil'],
                 'diasEstoque': round(e['dias_estoque']),
+                'ultimaCompra': e['ultima_compra'],
+                'ultimaVenda': e['ultima_venda'],
                 'regional': 'Varejo.Menil',
                 'loja': LOJA,
                 'lojasMenil': lojas_menil_por_id.get(cid, []),
@@ -2208,8 +2247,17 @@ def main():
                 'deducoesDisponiveis': dados_preco['deducoesDisponiveis'],
                 'custo': round(dados_preco['custo'], 2) if dados_preco['custo'] is not None else None,
                 'stk': round(qtd),
-                'estoqueRS': round(e['vlr'], 2),
-                'cmvMensal': round(e['cmv3m'], 2),
+                # Fonte oficial pedida pelo usuário: [Medidas] do cubo.
+                # Mantidos vlr/cmv3m como fallback caso a medida venha vazia.
+                'estoqueRS': round(
+                    e['estoque_med'] if e['estoque_med'] else e['vlr'], 2
+                ),
+                # [Medidas][R$ CMV] tem 4 casas no cubo (ex.: 8,2267).
+                # Preserva a precisão para não distorcer o CMV diário.
+                'cmvMensal': (
+                    round(e['cmv_med'], 4) if e['cmv_med']
+                    else round(e['cmv3m'], 2)
+                ),
                 'cmv12m': round(e['cmv12m'], 2),
                 'mdMotor': round(e['mdmotor'], 4),
                 'bloqueioCompra': e['bloq'],
@@ -2248,19 +2296,28 @@ def main():
         if itens_sem_fonte_preco:
             print(
                 f'AVISO: {len(itens_sem_fonte_preco)} item(ns) sem preço/custo suficiente '
-                f'na Base Barbaresco e no SSAS. Primeiros códigos: {", ".join(itens_sem_fonte_preco[:10])}'
+                f'na Base de preços - Menil e no SSAS. Primeiros códigos: {", ".join(itens_sem_fonte_preco[:10])}'
             )
 
-        caminho_auditoria = salvar_auditoria_precos(auditoria_precos)
+        try:
+            caminho_auditoria = salvar_auditoria_precos(auditoria_precos)
+        except PermissionError:
+            # Planilha de auditoria pode estar aberta no Excel. Não pode impedir
+            # a geração do dashboard.
+            caminho_auditoria = 'indisponível (arquivo de auditoria em uso)'
+            print(
+                '[PREÇOS] Aviso: não foi possível gravar o CSV de auditoria '
+                '(arquivo em uso). O dados_newparts.js será gerado normalmente.'
+            )
         correspondencias = sum(1 for it in itens if it['precoEncontradoPlanilha'])
         fallbacks_banco = sum(1 for it in itens if it['fontePricing'] == 'BANCO_DADOS')
         sem_fonte = sum(1 for it in itens if it['fontePricing'] == 'SEM_FONTE')
         divergencias = sum(
             1 for linha in auditoria_precos
-            if linha.get('preco_banco_dados') and linha.get('preco_cheio_base_barbaresco')
+            if linha.get('preco_banco_dados') and linha.get('preco_cheio_base_menil')
         )
         print(
-            f'[PREÇOS] Base Barbaresco: {correspondencias} SKU(s); '
+            f'[PREÇOS] Base de preços - Menil: {correspondencias} ID_FORTBRAS(s); '
             f'fallback SSAS: {fallbacks_banco}; sem dados suficientes: {sem_fonte}; '
             f'divergências de comparação disponíveis: {divergencias}.'
         )
@@ -2346,17 +2403,17 @@ def main():
                 'canal': 'Varejo.Menil',
                 'resumo_filial': resumo_filial,
                 'pricing_base_atualizada_em': datetime.datetime.now().strftime('%d/%m/%Y %H:%M'),
-                'pricing_status': 'Base Barbaresco aplicada; fallback SSAS executado para os SKUs sem correspondência válida',
+                'pricing_status': 'Base de preços - Menil (BU/AW/BG/BH) aplicada; margem sobre preço líquido (BH); fallback SSAS para ID_FORTBRAS sem correspondência válida',
                 'auditoria_precos': {
                     **estatisticas_ref,
-                    'fonte_primaria': 'Base Barbaresco.xlsx',
-                    'colunas_base': ['CÓD', 'CUSTO', 'PREVE4', 'DESCONTO VENDA', 'PV REAL', 'LB', '%MG'],
-                    'regra_preco_liquido': 'PV REAL da Base Barbaresco; no fallback SSAS, VL_PRECO_BRUTO x 0,80',
-                    'regra_margem_base': '%MG original da Base Barbaresco',
+                    'fonte_primaria': 'Base de preços - Menil.xlsx',
+                    'colunas_base': ['ID_FORTBRAS', 'CÓD', 'PRE.CUS', 'PREVE4', 'pvd com 20%'],
+                    'regra_preco_liquido': 'Coluna BH (pvd com 20%) da Base de preços - Menil; no fallback SSAS, VL_PRECO_BRUTO x 0,80',
+                    'regra_margem_base': '(BH - AW) / BH, calculada sobre o preço líquido (coluna BH)',
                     'regra_margem_fallback': '(preço líquido SSAS - custo unitário SSAS) / preço líquido SSAS; sem deduções adicionais informadas pelo SSAS',
                     'fonte_fallback': 'SSAS_ESTOQUE: DIM_PRODUTOS[VL_PRECO_BRUTO] e Vlr_Estoque / EstoqueQuantItem',
                     'itens_extraidos_banco': len(itens),
-                    'correspondencias_base_barbaresco': correspondencias,
+                    'correspondencias_base_menil': correspondencias,
                     'fallbacks_ssas': fallbacks_banco,
                     'itens_sem_fonte_preco': sem_fonte,
                     'itens_aguardando_fallback_ssas': 0,

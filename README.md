@@ -63,7 +63,7 @@ PROJETO_ESTAGIOV2/
 └── tests/
 ```
 
-Os arquivos de dados e de configuração local ficam fora do controle de versão. A pasta `dados/` reúne as planilhas de referência (`Base Barbaresco.xlsx`, `NEW PARTS ESTAGIO - Margem.csv`), a saída `dados_newparts.js` e as auditorias em CSV. A pasta `docs/` concentra os guias e relatórios históricos; o código-fonte fica em `src/`.
+Os arquivos de dados e de configuração local ficam fora do controle de versão. A pasta `dados/` reúne a planilha de referência (`Base de preços - Menil.xlsx`), a saída `dados_newparts.js` e as auditorias em CSV. A pasta `docs/` concentra os guias e relatórios históricos; o código-fonte fica em `src/`.
 
 ## Requisitos
 
@@ -169,7 +169,7 @@ Para verificar se os principais arquivos continuam ignorados, execute:
 ```powershell
  git check-ignore -v config_local.py
  git check-ignore -v dados/dados_newparts.js
- git check-ignore -v "dados/Base Barbaresco.xlsx"
+ git check-ignore -v "dados/Base de preços - Menil.xlsx"
 ```
 
 Se um arquivo sensível já tiver sido rastreado pelo Git, apenas adicioná-lo ao `.gitignore` não o remove do histórico. Antes de compartilhar o repositório, confirme o conteúdo dos commits e solicite orientação adequada se alguma credencial ou informação confidencial tiver sido registrada.
@@ -262,25 +262,25 @@ A planilha complementar `dados/Analise_Pricing_Newparts_Menil_Cotia.xlsx` conté
 
 
 
-## Pricing em duas fontes (Base Barbaresco + SSAS)
+## Pricing em duas fontes (Base de preços - Menil + SSAS)
 
 O extrator segue uma regra de prioridade para impedir que preços antigos ou divergentes sejam usados sem validação:
 
-1. **Fonte principal:** `dados/Base Barbaresco.xlsx`, localizada na pasta de dados do projeto. A chave é `SKU` do item (`CD_PRODUTO`) contra a coluna `CÓD` da planilha.
-2. **Validação da correspondência:** o código precisa aparecer uma única vez e ter custo, preço cheio e preço líquido válidos. Quando isso ocorre, o extrator usa `CUSTO`, `PREVE4`, `DESCONTO VENDA`, `PV REAL`, `LB` e `%MG` da planilha.
-3. **Fallback:** somente os códigos ausentes, duplicados ou com valores obrigatórios inválidos são consultados no SSAS. A consulta é filtrada por `CD_IDFORTBRAS` e busca `DIM_PRODUTOS[VL_PRECO_BRUTO]`; o custo unitário é calculado pela posição de estoque (`Vlr_Estoque / EstoqueQuantItem`).
+1. **Fonte principal:** `dados/Base de preços - Menil.xlsx`, localizada na pasta de dados do projeto. A chave de junção é o `ID_FORTBRAS` do item contra a coluna `BU` da planilha (`ID_FORTBRAS`). A coluna `C` (`CÓD`) é apenas o código ERP exibido no dashboard.
+2. **Validação da correspondência:** o identificador precisa aparecer uma única vez e ter custo (`AW`/`PRE.CUS`), preço cheio (`BG`/`PREVE4`) e preço líquido (`BH`/`pvd com 20%`) válidos. A margem é calculada sobre o preço líquido: `(BH - AW) / BH`.
+3. **Fallback:** somente os identificadores ausentes, duplicados ou com valores obrigatórios inválidos são consultados no SSAS. A consulta é filtrada por `CD_IDFORTBRAS` e busca `DIM_PRODUTOS[VL_PRECO_BRUTO]`; o custo unitário é calculado pela posição de estoque (`Vlr_Estoque / EstoqueQuantItem`).
 4. **Ambiguidade:** se o SSAS retornar mais de um preço diferente para o mesmo identificador, o extrator não escolhe arbitrariamente. O preço fica sem fonte suficiente e aparece na auditoria para conferência.
 5. **Saída:** `dados/dados_newparts.js` recebe os campos e a origem de cada preço/custo. O HTML apenas apresenta o resultado; ele não abre arquivo Excel nem conecta diretamente ao banco.
 
 ### Fluxo da busca
 
 ```text
-SKU do item
+ID_FORTBRAS do item
    |
    v
-dados/Base Barbaresco.xlsx
+dados/Base de preços - Menil.xlsx (coluna BU)
    |
-   +-- correspondência única e válida --> usar a planilha
+   +-- correspondência única e válida --> usar AW/BG/BH (margem = (BH - AW) / BH)
    |
    +-- ausente / duplicada / inválida --> consultar SSAS pelo ID Fortbras
                                             |
@@ -293,4 +293,4 @@ dados/dados_newparts.js --> Dashboard HTML
 
 O SSAS utilizado pelo extrator é um modelo analítico consultado por DAX/ADOMD.NET. Portanto, a regra de fallback do projeto não é um `JOIN` SQL direto entre bancos relacionais. Para tabelas relacionais em dois bancos SQL Server na mesma instância, o padrão é `Banco.Schema.Tabela`; entre servidores diferentes, é necessário configurar um Linked Server ou outro mecanismo de acesso autorizado.
 
-**Importante:** depois de atualizar `dados/Base Barbaresco.xlsx`, execute o extrator no ambiente corporativo para consultar os SKUs que não tenham correspondência válida na planilha e renovar a posição D-1. Sem essa execução, os itens pendentes ficam identificados como `AGUARDANDO_FALLBACK_SSAS`.
+**Importante:** depois de atualizar `dados/Base de preços - Menil.xlsx`, execute o extrator no ambiente corporativo para consultar os identificadores que não tenham correspondência válida na planilha e renovar a posição D-1. Sem essa execução, os itens pendentes ficam identificados como `AGUARDANDO_FALLBACK_SSAS`.
